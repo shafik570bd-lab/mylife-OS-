@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">MyLife OS</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_planner">Planner</string>
+    <string name="nav_assistant">AI</string>
+    <string name="nav_study">Study</string>
+    <string name="nav_life">Life</string>
+    <string name="settings_title">Settings</string>
+    <string name="home_greeting_preview">Good morning — Phase 1 Dashboard Shell</string>
+    <string name="phase2_planner_notice">Planner — Scheduled for Phase 2</string>
+    <string name="phase4_study_notice">Study Workspace — Scheduled for Phase 4</string>
+    <string name="phase5_life_notice">Life Modules — Scheduled for Phase 3 &amp; 5</string>
+    <string name="phase7_ai_notice">AI Assistant — Action Engine Scheduled for Phase 7</string>
+</resources>

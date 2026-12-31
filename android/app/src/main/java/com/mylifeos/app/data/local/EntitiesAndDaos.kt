@@ -1,0 +1,68 @@
+package com.mylifeos.app.data.local
+
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
+
+@Entity(tableName = "dashboard_sections")
+data class DashboardSectionEntity(
+    @PrimaryKey val sectionKey: String,
+    val displayOrder: Int,
+    val isVisible: Boolean = true,
+    val updatedAtEpochMs: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "quick_captures",
+    indices = [Index(value = ["createdAtEpochMs"])]
+)
+data class QuickCaptureEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val content: String,
+    val category: String,
+    val createdAtEpochMs: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "ai_action_logs",
+    indices = [Index(value = ["timestampEpochMs"])]
+)
+data class AiActionLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val userPrompt: String,
+    val proposedAction: String,
+    val approvalStatus: String,
+    val timestampEpochMs: Long = System.currentTimeMillis()
+)
+
+@Dao
+interface DashboardSectionDao {
+    @Query("SELECT * FROM dashboard_sections ORDER BY displayOrder ASC")
+    fun observeSections(): Flow<List<DashboardSectionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(sections: List<DashboardSectionEntity>)
+}
+
+@Dao
+interface QuickCaptureDao {
+    @Query("SELECT * FROM quick_captures ORDER BY createdAtEpochMs DESC")
+    fun observeAll(): Flow<List<QuickCaptureEntity>>
+
+    @Insert
+    suspend fun insert(item: QuickCaptureEntity): Long
+}
+
+@Dao
+interface AiActionLogDao {
+    @Query("SELECT * FROM ai_action_logs ORDER BY timestampEpochMs DESC")
+    fun observeLogs(): Flow<List<AiActionLogEntity>>
+
+    @Insert
+    suspend fun insert(log: AiActionLogEntity): Long
+}

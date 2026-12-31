@@ -1,0 +1,6 @@
+{
+  "name": "MyLife OS",
+  "description": "Personal Life Operating System — Phase 1 Foundation & UI featuring Calm Sage & Teal design, trilingual EN/BN/AR RTL support, customizable Home Dashboard, global AI entry point, Settings shell, and exportable Android Kotlin/Compose project scaffold.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

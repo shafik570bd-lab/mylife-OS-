@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">MyLife OS</string>
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_planner">المخطط</string>
+    <string name="nav_assistant">الذكاء</string>
+    <string name="nav_study">الدراسة</string>
+    <string name="nav_life">الحياة</string>
+    <string name="settings_title">الإعدادات</string>
+    <string name="home_greeting_preview">صباح الخير — واجهة المرحلة الأولى</string>
+    <string name="phase2_planner_notice">المخطط — مجدول للمرحلة الثانية</string>
+    <string name="phase4_study_notice">الدراسة — مجدولة للمرحلة الرابعة</string>
+    <string name="phase5_life_notice">الحياة — مجدولة للمرحلة الثالثة والخامسة</string>
+    <string name="phase7_ai_notice">المساعد الذكي — محرك الإجراءات في المرحلة السابعة</string>
+</resources>

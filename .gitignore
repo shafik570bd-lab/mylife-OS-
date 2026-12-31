@@ -1,0 +1,47 @@
+# Dependencies & web build output
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets.properties
+google-services.json
+
+# Android Studio / Gradle / local machine config
+.gradle/
+.idea/
+*.iml
+local.properties
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/.cxx/
+android/captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Signing keystores & credentials
+*.jks
+*.keystore
+keystore.properties
+
+# Personal databases, backups, and private exports
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*backup*.json
+mylife-os-analytics-*.json
+mylife-os-backup-*.json

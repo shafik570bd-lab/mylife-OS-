@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">মাইলাইফ ওএস</string>
+    <string name="nav_home">হোম</string>
+    <string name="nav_planner">প্ল্যানার</string>
+    <string name="nav_assistant">এআই</string>
+    <string name="nav_study">পড়াশোনা</string>
+    <string name="nav_life">জীবন</string>
+    <string name="settings_title">সেটিংস</string>
+    <string name="home_greeting_preview">সুপ্রভাত — ফেজ ১ ড্যাশবোর্ড শেল</string>
+    <string name="phase2_planner_notice">প্ল্যানার — ফেজ ২-এ যুক্ত হবে</string>
+    <string name="phase4_study_notice">পড়াশোনা — ফেজ ৪-এ যুক্ত হবে</string>
+    <string name="phase5_life_notice">জীবন মডিউল — ফেজ ৩ ও ৫-এ যুক্ত হবে</string>
+    <string name="phase7_ai_notice">এআই সহকারী — ফেজ ৭-এ অ্যাকশন ইঞ্জিন যুক্ত হবে</string>
+</resources>
