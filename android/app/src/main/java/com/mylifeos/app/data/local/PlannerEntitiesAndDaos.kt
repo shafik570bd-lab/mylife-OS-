@@ -79,20 +79,41 @@ data class GoalMilestoneEntity(
 
 @Dao
 interface PlannerTaskDao {
+    @Query("SELECT * FROM planner_tasks ORDER BY dateIso ASC, dueTime ASC")
+    fun observeAll(): Flow<List<PlannerTaskEntity>>
+
+    @Query("SELECT * FROM planner_tasks ORDER BY dateIso ASC, dueTime ASC")
+    suspend fun getAll(): List<PlannerTaskEntity>
+
     @Query("SELECT * FROM planner_tasks WHERE dateIso = :dateIso OR recurrence = 'daily' ORDER BY dueTime ASC")
     fun observeForDate(dateIso: String): Flow<List<PlannerTaskEntity>>
 
     @Query("SELECT * FROM planner_tasks WHERE done = 0 AND recurrence = 'none' AND dateIso < :beforeDate ORDER BY dateIso ASC")
     fun observeCarryForwardCandidates(beforeDate: String): Flow<List<PlannerTaskEntity>>
 
+    @Query("SELECT * FROM planner_tasks WHERE done = 0 AND kind = 'reminder' AND dueTime IS NOT NULL ORDER BY dateIso ASC, dueTime ASC")
+    suspend fun getActiveReminders(): List<PlannerTaskEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(task: PlannerTaskEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(tasks: List<PlannerTaskEntity>)
 
     @Update
     suspend fun update(task: PlannerTaskEntity)
 
+    @Query("UPDATE planner_tasks SET done = :done, updatedAtEpochMs = :updatedAt WHERE id = :id")
+    suspend fun setDone(id: String, done: Boolean, updatedAt: Long = System.currentTimeMillis())
+
     @Delete
     suspend fun delete(task: PlannerTaskEntity)
+
+    @Query("DELETE FROM planner_tasks WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM planner_tasks")
+    suspend fun clearAll()
 
     @Query("UPDATE planner_tasks SET carriedFromDate = dateIso, dateIso = :targetDate WHERE id IN (:ids)")
     suspend fun carryForward(ids: List<String>, targetDate: String)
@@ -103,6 +124,12 @@ interface RoutineDao {
     @Query("SELECT * FROM routines ORDER BY name ASC")
     fun observeRoutines(): Flow<List<RoutineEntity>>
 
+    @Query("SELECT * FROM routines ORDER BY name ASC")
+    suspend fun getAllRoutines(): List<RoutineEntity>
+
+    @Query("SELECT * FROM routine_steps ORDER BY startTime ASC")
+    suspend fun getAllSteps(): List<RoutineStepEntity>
+
     @Query("SELECT * FROM routine_steps WHERE routineId = :routineId ORDER BY startTime ASC")
     suspend fun getSteps(routineId: String): List<RoutineStepEntity>
 
@@ -111,6 +138,12 @@ interface RoutineDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSteps(steps: List<RoutineStepEntity>)
+
+    @Query("DELETE FROM routines WHERE id = :id")
+    suspend fun deleteRoutineById(id: String)
+
+    @Query("DELETE FROM routines")
+    suspend fun clearAllRoutines()
 }
 
 @Dao
@@ -118,9 +151,18 @@ interface GoalMilestoneDao {
     @Query("SELECT * FROM goal_milestones")
     fun observeAll(): Flow<List<GoalMilestoneEntity>>
 
+    @Query("SELECT * FROM goal_milestones")
+    suspend fun getAll(): List<GoalMilestoneEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(node: GoalMilestoneEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(nodes: List<GoalMilestoneEntity>)
+
     @Delete
     suspend fun delete(node: GoalMilestoneEntity)
+
+    @Query("DELETE FROM goal_milestones")
+    suspend fun clearAll()
 }

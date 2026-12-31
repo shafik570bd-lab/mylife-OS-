@@ -2,8 +2,14 @@ package com.mylifeos.app
 
 import android.app.Application
 import androidx.room.Room
+import com.mylifeos.app.data.backup.BackupManager
 import com.mylifeos.app.data.local.MyLifeDatabase
 import com.mylifeos.app.data.preferences.UserPreferencesRepository
+import com.mylifeos.app.data.repository.HealthRepository
+import com.mylifeos.app.data.repository.LifeModulesRepository
+import com.mylifeos.app.data.repository.PlannerRepository
+import com.mylifeos.app.data.repository.StudyRepository
+import com.mylifeos.app.planner.ReminderNotificationHelper
 
 class MyLifeApplication : Application() {
     lateinit var database: MyLifeDatabase
@@ -12,13 +18,49 @@ class MyLifeApplication : Application() {
     lateinit var preferencesRepository: UserPreferencesRepository
         private set
 
+    lateinit var plannerRepository: PlannerRepository
+        private set
+
+    lateinit var healthRepository: HealthRepository
+        private set
+
+    lateinit var studyRepository: StudyRepository
+        private set
+
+    lateinit var lifeModulesRepository: LifeModulesRepository
+        private set
+
+    lateinit var backupManager: BackupManager
+        private set
+
     override fun onCreate() {
         super.onCreate()
+        // Never use fallbackToDestructiveMigration() — preserve all personal records safely.
         database = Room.databaseBuilder(
             applicationContext,
             MyLifeDatabase::class.java,
             MyLifeDatabase.DATABASE_NAME
-        ).build()
+        )
+            .addMigrations(*MyLifeDatabase.ALL_MIGRATIONS)
+            .build()
+
         preferencesRepository = UserPreferencesRepository(applicationContext)
+        plannerRepository = PlannerRepository(
+            database.plannerTaskDao(),
+            database.routineDao(),
+            database.goalMilestoneDao()
+        )
+        healthRepository = HealthRepository(
+            database.mealDao(),
+            database.waterLogDao(),
+            database.exerciseDao(),
+            database.physicalHealthDao(),
+            database.wellbeingDao(),
+            database.sleepDao()
+        )
+        studyRepository = StudyRepository(database.studyDao())
+        lifeModulesRepository = LifeModulesRepository(database.lifeModulesDao())
+        backupManager = BackupManager(database, preferencesRepository)
+        ReminderNotificationHelper.ensureChannel(applicationContext)
     }
 }

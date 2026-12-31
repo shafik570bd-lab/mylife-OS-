@@ -85,23 +85,67 @@ data class ResearchStageEntity(
 
 @Dao
 interface StudyDao {
+    // Courses
     @Query("SELECT * FROM study_courses ORDER BY title ASC")
     fun observeCourses(): Flow<List<StudyCourseEntity>>
+
+    @Query("SELECT * FROM study_courses ORDER BY title ASC")
+    suspend fun getAllCourses(): List<StudyCourseEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCourse(course: StudyCourseEntity)
 
+    @Query("DELETE FROM study_courses WHERE id = :id")
+    suspend fun deleteCourseById(id: String)
+
+    // Sessions
     @Query("SELECT * FROM study_sessions ORDER BY dateIso DESC")
     fun observeSessions(): Flow<List<StudySessionEntity>>
+
+    @Query("SELECT * FROM study_sessions ORDER BY dateIso DESC")
+    suspend fun getAllSessions(): List<StudySessionEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSession(session: StudySessionEntity)
 
+    @Query("DELETE FROM study_sessions WHERE id = :id")
+    suspend fun deleteSessionById(id: String)
+
+    // Notes
+    @Query("SELECT * FROM study_notes ORDER BY updatedAtIso DESC")
+    fun observeNotes(): Flow<List<StudyNoteEntity>>
+
+    @Query("SELECT * FROM study_notes ORDER BY updatedAtIso DESC")
+    suspend fun getAllNotes(): List<StudyNoteEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertNote(note: StudyNoteEntity)
+
+    @Query("DELETE FROM study_notes WHERE id = :id")
+    suspend fun deleteNoteById(id: String)
+
+    // Academic items (assignments, exams, revision)
     @Query("SELECT * FROM academic_items ORDER BY dueDateIso ASC")
     fun observeAcademicItems(): Flow<List<AcademicItemEntity>>
 
+    @Query("SELECT * FROM academic_items ORDER BY dueDateIso ASC")
+    suspend fun getAllAcademicItems(): List<AcademicItemEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAcademicItem(item: AcademicItemEntity)
+
+    @Query("UPDATE academic_items SET completed = :completed WHERE id = :id")
+    suspend fun setAcademicItemCompleted(id: String, completed: Boolean)
+
+    @Query("DELETE FROM academic_items WHERE id = :id")
+    suspend fun deleteAcademicItemById(id: String)
+
+    // Flashcards
+    @Query("SELECT * FROM flashcards ORDER BY nextReviewDateIso ASC")
+    fun observeAllFlashcards(): Flow<List<FlashcardEntity>>
+
+    @Query("SELECT * FROM flashcards ORDER BY nextReviewDateIso ASC")
+    suspend fun getAllFlashcards(): List<FlashcardEntity>
 
     @Query("SELECT * FROM flashcards WHERE nextReviewDateIso <= :todayIso")
     fun observeDueFlashcards(todayIso: String): Flow<List<FlashcardEntity>>
@@ -111,4 +155,48 @@ interface StudyDao {
 
     @Delete
     suspend fun deleteFlashcard(card: FlashcardEntity)
+
+    @Query("DELETE FROM flashcards WHERE id = :id")
+    suspend fun deleteFlashcardById(id: String)
+
+    // Reading items
+    @Query("SELECT * FROM reading_items ORDER BY title ASC")
+    fun observeReadingItems(): Flow<List<ReadingItemEntity>>
+
+    @Query("SELECT * FROM reading_items ORDER BY title ASC")
+    suspend fun getAllReadingItems(): List<ReadingItemEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertReadingItem(item: ReadingItemEntity)
+
+    @Query("UPDATE reading_items SET currentPage = :currentPage, status = :status WHERE id = :id")
+    suspend fun updateReadingProgress(id: String, currentPage: Int, status: String)
+
+    @Query("DELETE FROM reading_items WHERE id = :id")
+    suspend fun deleteReadingItemById(id: String)
+
+    // Research progression stages
+    @Query("SELECT * FROM research_stages")
+    fun observeResearchStages(): Flow<List<ResearchStageEntity>>
+
+    @Query("SELECT * FROM research_stages")
+    suspend fun getAllResearchStages(): List<ResearchStageEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertResearchStage(stage: ResearchStageEntity)
+
+    @Query("UPDATE research_stages SET status = :status WHERE id = :id")
+    suspend fun updateResearchStageStatus(id: String, status: String)
+
+    @Query("DELETE FROM research_stages WHERE id = :id")
+    suspend fun deleteResearchStageById(id: String)
+
+    // Backup clear helpers
+    @Query("DELETE FROM study_courses") suspend fun clearCourses()
+    @Query("DELETE FROM study_sessions") suspend fun clearSessions()
+    @Query("DELETE FROM study_notes") suspend fun clearNotes()
+    @Query("DELETE FROM academic_items") suspend fun clearAcademicItems()
+    @Query("DELETE FROM flashcards") suspend fun clearFlashcards()
+    @Query("DELETE FROM reading_items") suspend fun clearReadingItems()
+    @Query("DELETE FROM research_stages") suspend fun clearResearchStages()
 }

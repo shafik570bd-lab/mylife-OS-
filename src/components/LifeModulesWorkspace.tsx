@@ -465,7 +465,7 @@ export const LifeModulesWorkspace: React.FC<LifeModulesWorkspaceProps> = ({
                 >
                   <input value={shopLabel} onChange={(e) => setShopLabel(e.target.value)} placeholder="Item…" className="flex-1 min-h-[38px] px-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-xs text-[var(--text-primary)]" />
                   <input type="number" min={0} value={shopCost} onChange={(e) => setShopCost(e.target.value)} placeholder="Est." className="w-20 min-h-[38px] px-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-xs tabular-nums text-[var(--text-primary)]" />
-                  <button type="submit" className="min-h-[38px] px-3 rounded-xl bg-[var(--accent-primary)] text-[var(--accent-on-primary)]">
+                  <button type="submit" aria-label="Add shopping item" className="min-h-[38px] min-w-[38px] px-3 rounded-xl bg-[var(--accent-primary)] text-[var(--accent-on-primary)] flex items-center justify-center">
                     <Plus className="w-4 h-4" />
                   </button>
                 </form>
@@ -478,7 +478,7 @@ export const LifeModulesWorkspace: React.FC<LifeModulesWorkspaceProps> = ({
                           {i.label} {i.estimatedCost ? `(${formatCurrency(i.estimatedCost, currency)})` : ''}
                         </span>
                       </button>
-                      <button type="button" onClick={() => onDeleteShoppingItem(i.id)} className="text-[var(--text-muted)] hover:text-red-600">
+                      <button type="button" aria-label="Delete shopping item" onClick={() => onDeleteShoppingItem(i.id)} className="min-h-[32px] min-w-[32px] flex items-center justify-center text-[var(--text-muted)] hover:text-red-600">
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </li>
@@ -527,7 +527,7 @@ export const LifeModulesWorkspace: React.FC<LifeModulesWorkspaceProps> = ({
                     <div className="text-sm font-semibold text-[var(--text-primary)]">{g.title}</div>
                     <div className="text-xs text-[var(--text-muted)] capitalize">{g.horizon}-term · {g.category}</div>
                   </div>
-                  <button type="button" onClick={() => onDeleteLifeGoal(g.id)} className="text-[var(--text-muted)] hover:text-red-600">
+                  <button type="button" aria-label="Delete goal" onClick={() => onDeleteLifeGoal(g.id)} className="min-h-[32px] min-w-[32px] flex items-center justify-center text-[var(--text-muted)] hover:text-red-600">
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
@@ -574,7 +574,7 @@ export const LifeModulesWorkspace: React.FC<LifeModulesWorkspaceProps> = ({
                         <div className="text-xs text-[var(--text-muted)] tabular-nums">{h.schedule} · {h.completedDates.length} logged days</div>
                       </div>
                     </button>
-                    <button type="button" onClick={() => onDeleteHabit(h.id)} className="text-[var(--text-muted)] hover:text-red-600">
+                    <button type="button" aria-label="Delete habit" onClick={() => onDeleteHabit(h.id)} className="min-h-[32px] min-w-[32px] flex items-center justify-center text-[var(--text-muted)] hover:text-red-600">
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </li>

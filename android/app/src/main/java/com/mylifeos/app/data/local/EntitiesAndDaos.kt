@@ -45,8 +45,14 @@ interface DashboardSectionDao {
     @Query("SELECT * FROM dashboard_sections ORDER BY displayOrder ASC")
     fun observeSections(): Flow<List<DashboardSectionEntity>>
 
+    @Query("SELECT * FROM dashboard_sections ORDER BY displayOrder ASC")
+    suspend fun getAll(): List<DashboardSectionEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(sections: List<DashboardSectionEntity>)
+
+    @Query("DELETE FROM dashboard_sections")
+    suspend fun clearAll()
 }
 
 @Dao
@@ -54,8 +60,17 @@ interface QuickCaptureDao {
     @Query("SELECT * FROM quick_captures ORDER BY createdAtEpochMs DESC")
     fun observeAll(): Flow<List<QuickCaptureEntity>>
 
-    @Insert
+    @Query("SELECT * FROM quick_captures ORDER BY createdAtEpochMs DESC")
+    suspend fun getAll(): List<QuickCaptureEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(item: QuickCaptureEntity): Long
+
+    @Query("DELETE FROM quick_captures WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM quick_captures")
+    suspend fun clearAll()
 }
 
 @Dao
@@ -63,6 +78,12 @@ interface AiActionLogDao {
     @Query("SELECT * FROM ai_action_logs ORDER BY timestampEpochMs DESC")
     fun observeLogs(): Flow<List<AiActionLogEntity>>
 
-    @Insert
+    @Query("SELECT * FROM ai_action_logs ORDER BY timestampEpochMs DESC")
+    suspend fun getAll(): List<AiActionLogEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(log: AiActionLogEntity): Long
+
+    @Query("DELETE FROM ai_action_logs")
+    suspend fun clearAll()
 }

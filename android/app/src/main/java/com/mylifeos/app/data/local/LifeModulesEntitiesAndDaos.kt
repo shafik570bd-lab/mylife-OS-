@@ -134,6 +134,9 @@ interface LifeModulesDao {
     @Query("SELECT * FROM tutoring_students ORDER BY label ASC")
     fun observeStudents(): Flow<List<TutoringStudentEntity>>
 
+    @Query("SELECT * FROM tutoring_students ORDER BY label ASC")
+    suspend fun getAllStudents(): List<TutoringStudentEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertStudent(student: TutoringStudentEntity)
 
@@ -143,15 +146,24 @@ interface LifeModulesDao {
     @Query("SELECT * FROM tutoring_lessons ORDER BY dateIso DESC")
     fun observeLessons(): Flow<List<TutoringLessonEntity>>
 
+    @Query("SELECT * FROM tutoring_lessons ORDER BY dateIso DESC")
+    suspend fun getAllLessons(): List<TutoringLessonEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertLesson(lesson: TutoringLessonEntity)
 
     @Query("UPDATE tutoring_lessons SET paid = :paid WHERE id = :id")
     suspend fun setLessonPaid(id: String, paid: Boolean)
 
+    @Query("DELETE FROM tutoring_lessons WHERE id = :id")
+    suspend fun deleteLessonById(id: String)
+
     // Finance
     @Query("SELECT * FROM finance_transactions ORDER BY dateIso DESC")
     fun observeTransactions(): Flow<List<FinanceTransactionEntity>>
+
+    @Query("SELECT * FROM finance_transactions ORDER BY dateIso DESC")
+    suspend fun getAllTransactions(): List<FinanceTransactionEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTransaction(tx: FinanceTransactionEntity)
@@ -159,14 +171,35 @@ interface LifeModulesDao {
     @Query("DELETE FROM finance_transactions WHERE id = :id")
     suspend fun deleteTransaction(id: String)
 
+    /**
+     * Marks a tutoring lesson as paid and records the corresponding income entry atomically.
+     */
+    @androidx.room.Transaction
+    suspend fun recordTutoringPaymentAndIncome(
+        lessonId: String,
+        incomeEntry: FinanceTransactionEntity
+    ) {
+        setLessonPaid(lessonId, true)
+        upsertTransaction(incomeEntry)
+    }
+
     @Query("SELECT * FROM savings_goals ORDER BY title ASC")
     fun observeSavingsGoals(): Flow<List<SavingsGoalEntity>>
+
+    @Query("SELECT * FROM savings_goals ORDER BY title ASC")
+    suspend fun getAllSavingsGoals(): List<SavingsGoalEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSavingsGoal(goal: SavingsGoalEntity)
 
+    @Query("DELETE FROM savings_goals WHERE id = :id")
+    suspend fun deleteSavingsGoalById(id: String)
+
     @Query("SELECT * FROM shopping_items ORDER BY checked ASC, label ASC")
     fun observeShoppingItems(): Flow<List<ShoppingItemEntity>>
+
+    @Query("SELECT * FROM shopping_items ORDER BY checked ASC, label ASC")
+    suspend fun getAllShoppingItems(): List<ShoppingItemEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertShoppingItem(item: ShoppingItemEntity)
@@ -177,6 +210,9 @@ interface LifeModulesDao {
     // Goals
     @Query("SELECT * FROM life_goals ORDER BY horizon ASC, title ASC")
     fun observeLifeGoals(): Flow<List<LifeGoalEntity>>
+
+    @Query("SELECT * FROM life_goals ORDER BY horizon ASC, title ASC")
+    suspend fun getAllLifeGoals(): List<LifeGoalEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertLifeGoal(goal: LifeGoalEntity)
@@ -191,6 +227,9 @@ interface LifeModulesDao {
     @Query("SELECT * FROM habits ORDER BY name ASC")
     fun observeHabits(): Flow<List<HabitEntity>>
 
+    @Query("SELECT * FROM habits ORDER BY name ASC")
+    suspend fun getAllHabits(): List<HabitEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertHabit(habit: HabitEntity)
 
@@ -201,6 +240,9 @@ interface LifeModulesDao {
     @Query("SELECT * FROM prayer_logs WHERE dateIso = :dateIso ORDER BY scheduledTime ASC")
     fun observePrayerLogsForDate(dateIso: String): Flow<List<PrayerLogEntity>>
 
+    @Query("SELECT * FROM prayer_logs ORDER BY dateIso DESC, scheduledTime ASC")
+    suspend fun getAllPrayerLogs(): List<PrayerLogEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPrayerLog(log: PrayerLogEntity)
 
@@ -208,9 +250,23 @@ interface LifeModulesDao {
     @Query("SELECT * FROM journal_entries ORDER BY dateIso DESC")
     fun observeJournalEntries(): Flow<List<JournalEntryEntity>>
 
+    @Query("SELECT * FROM journal_entries ORDER BY dateIso DESC")
+    suspend fun getAllJournalEntries(): List<JournalEntryEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertJournalEntry(entry: JournalEntryEntity)
 
     @Query("DELETE FROM journal_entries WHERE id = :id")
     suspend fun deleteJournalEntry(id: String)
+
+    // Backup clear helpers
+    @Query("DELETE FROM tutoring_students") suspend fun clearStudents()
+    @Query("DELETE FROM tutoring_lessons") suspend fun clearLessons()
+    @Query("DELETE FROM finance_transactions") suspend fun clearTransactions()
+    @Query("DELETE FROM savings_goals") suspend fun clearSavingsGoals()
+    @Query("DELETE FROM shopping_items") suspend fun clearShoppingItems()
+    @Query("DELETE FROM life_goals") suspend fun clearLifeGoals()
+    @Query("DELETE FROM habits") suspend fun clearHabits()
+    @Query("DELETE FROM prayer_logs") suspend fun clearPrayerLogs()
+    @Query("DELETE FROM journal_entries") suspend fun clearJournalEntries()
 }

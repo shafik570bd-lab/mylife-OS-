@@ -6,9 +6,19 @@
     <string name="nav_study">الدراسة</string>
     <string name="nav_life">الحياة</string>
     <string name="settings_title">الإعدادات</string>
-    <string name="home_greeting_preview">صباح الخير — واجهة المرحلة الأولى</string>
-    <string name="phase2_planner_notice">المخطط — مجدول للمرحلة الثانية</string>
-    <string name="phase4_study_notice">الدراسة — مجدولة للمرحلة الرابعة</string>
-    <string name="phase5_life_notice">الحياة — مجدولة للمرحلة الثالثة والخامسة</string>
-    <string name="phase7_ai_notice">المساعد الذكي — محرك الإجراءات في المرحلة السابعة</string>
+    <string name="home_heading">لوحة التحكم الشخصية</string>
+    <string name="metric_open_tasks">المهام المفتوحة</string>
+    <string name="metric_study">الدراسة</string>
+    <string name="metric_water">الماء</string>
+    <string name="metric_journal">اليوميات</string>
+    <string name="prayer_checkins_title">متابعة الصلوات</string>
+    <string name="quick_capture_title">ملاحظة سريعة</string>
+    <string name="quick_capture_hint">اكتب ملاحظة أو تذكيرًا سريعًا</string>
+    <string name="empty_quick_captures">لا توجد ملاحظات سريعة محفوظة بعد.</string>
+    <string name="planner_add_task_hint">مهمة أو تذكير جديد</string>
+    <string name="empty_planner_tasks">لا توجد مهام محفوظة بعد. أضف مهمتك الأولى أعلاه.</string>
+    <string name="action_save">حفظ</string>
+    <string name="assistant_title">المساعد الذكي (دون اتصال أولاً)</string>
+    <string name="assistant_offline_notice_title">لا يوجد مفتاح API داخل ملف APK</string>
+    <string name="assistant_offline_notice_body">لحماية مفاتيحك وخصوصيتك، لا يتم تضمين بيانات Gemini API داخل تطبيق Android. تبقى المسودات هنا محليًا على جهازك حتى يتم إعداد خادم وسيط آمن.</string>
 </resources>

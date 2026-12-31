@@ -6,9 +6,19 @@
     <string name="nav_study">Study</string>
     <string name="nav_life">Life</string>
     <string name="settings_title">Settings</string>
-    <string name="home_greeting_preview">Good morning — Phase 1 Dashboard Shell</string>
-    <string name="phase2_planner_notice">Planner — Scheduled for Phase 2</string>
-    <string name="phase4_study_notice">Study Workspace — Scheduled for Phase 4</string>
-    <string name="phase5_life_notice">Life Modules — Scheduled for Phase 3 &amp; 5</string>
-    <string name="phase7_ai_notice">AI Assistant — Action Engine Scheduled for Phase 7</string>
+    <string name="home_heading">Personal Dashboard</string>
+    <string name="metric_open_tasks">Open tasks</string>
+    <string name="metric_study">Study</string>
+    <string name="metric_water">Water</string>
+    <string name="metric_journal">Journal</string>
+    <string name="prayer_checkins_title">Prayer Check-ins</string>
+    <string name="quick_capture_title">Quick Capture</string>
+    <string name="quick_capture_hint">Write a quick note or reminder</string>
+    <string name="empty_quick_captures">No quick captures saved yet.</string>
+    <string name="planner_add_task_hint">New task or reminder</string>
+    <string name="empty_planner_tasks">No tasks saved yet. Add your first task above.</string>
+    <string name="action_save">Save</string>
+    <string name="assistant_title">AI Assistant (Offline-First)</string>
+    <string name="assistant_offline_notice_title">No API key embedded in APK</string>
+    <string name="assistant_offline_notice_body">To protect your keys and privacy, Gemini API credentials are never bundled in the Android app. Requests drafted here stay strictly on your device until a secure backend proxy is configured.</string>
 </resources>

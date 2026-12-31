@@ -181,5 +181,12 @@ abstract class MyLifeDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_journal_entries_kind` ON `journal_entries` (`kind`)")
             }
         }
+
+        val ALL_MIGRATIONS: Array<Migration> = arrayOf(
+            MIGRATION_1_2,
+            MIGRATION_2_3,
+            MIGRATION_3_4,
+            MIGRATION_4_5
+        )
     }
 }

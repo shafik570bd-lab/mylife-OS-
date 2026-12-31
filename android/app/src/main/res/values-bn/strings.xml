@@ -6,9 +6,19 @@
     <string name="nav_study">পড়াশোনা</string>
     <string name="nav_life">জীবন</string>
     <string name="settings_title">সেটিংস</string>
-    <string name="home_greeting_preview">সুপ্রভাত — ফেজ ১ ড্যাশবোর্ড শেল</string>
-    <string name="phase2_planner_notice">প্ল্যানার — ফেজ ২-এ যুক্ত হবে</string>
-    <string name="phase4_study_notice">পড়াশোনা — ফেজ ৪-এ যুক্ত হবে</string>
-    <string name="phase5_life_notice">জীবন মডিউল — ফেজ ৩ ও ৫-এ যুক্ত হবে</string>
-    <string name="phase7_ai_notice">এআই সহকারী — ফেজ ৭-এ অ্যাকশন ইঞ্জিন যুক্ত হবে</string>
+    <string name="home_heading">ব্যক্তিগত ড্যাশবোর্ড</string>
+    <string name="metric_open_tasks">বাকি কাজ</string>
+    <string name="metric_study">পড়াশোনা</string>
+    <string name="metric_water">পানি</string>
+    <string name="metric_journal">জার্নাল</string>
+    <string name="prayer_checkins_title">নামাজ চেক-ইন</string>
+    <string name="quick_capture_title">দ্রুত নোট</string>
+    <string name="quick_capture_hint">দ্রুত নোট বা রিমাইন্ডার লিখুন</string>
+    <string name="empty_quick_captures">এখনও কোনো দ্রুত নোট সংরক্ষিত নেই।</string>
+    <string name="planner_add_task_hint">নতুন কাজ বা রিমাইন্ডার</string>
+    <string name="empty_planner_tasks">এখনও কোনো কাজ সংরক্ষিত নেই। উপরে প্রথম কাজ যোগ করুন।</string>
+    <string name="action_save">সংরক্ষণ</string>
+    <string name="assistant_title">এআই সহকারী (অফলাইন-ফার্স্ট)</string>
+    <string name="assistant_offline_notice_title">APK-তে কোনো API কী নেই</string>
+    <string name="assistant_offline_notice_body">নিরাপত্তার জন্য Gemini API কী Android অ্যাপে রাখা হয় না। নিরাপদ ব্যাকএন্ড প্রক্সি যুক্ত না করা পর্যন্ত এখানে লেখা অনুরোধগুলো কেবল আপনার ডিভাইসেই সংরক্ষিত থাকবে।</string>
 </resources>

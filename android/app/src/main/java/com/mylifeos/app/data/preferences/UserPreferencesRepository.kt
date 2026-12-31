@@ -1,6 +1,7 @@
 package com.mylifeos.app.data.preferences
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -17,7 +18,9 @@ data class UserPreferences(
     val language: AppLanguage = AppLanguage.EN,
     val currency: String = "BDT",
     val weekStart: String = "Saturday",
-    val timeFormat: String = "12h"
+    val timeFormat: String = "12h",
+    val aiRequireApproval: Boolean = true,
+    val appLockEnabled: Boolean = false
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -27,6 +30,8 @@ class UserPreferencesRepository(private val context: Context) {
         val CURRENCY = stringPreferencesKey("currency")
         val WEEK_START = stringPreferencesKey("week_start")
         val TIME_FORMAT = stringPreferencesKey("time_format")
+        val AI_REQUIRE_APPROVAL = booleanPreferencesKey("ai_require_approval")
+        val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -37,7 +42,9 @@ class UserPreferencesRepository(private val context: Context) {
                 ?: AppLanguage.EN,
             currency = prefs[Keys.CURRENCY] ?: "BDT",
             weekStart = prefs[Keys.WEEK_START] ?: "Saturday",
-            timeFormat = prefs[Keys.TIME_FORMAT] ?: "12h"
+            timeFormat = prefs[Keys.TIME_FORMAT] ?: "12h",
+            aiRequireApproval = prefs[Keys.AI_REQUIRE_APPROVAL] ?: true,
+            appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false
         )
     }
 
@@ -47,5 +54,34 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setLanguage(language: AppLanguage) {
         context.dataStore.edit { it[Keys.LANGUAGE] = language.name }
+    }
+
+    suspend fun setCurrency(currency: String) {
+        val trimmed = currency.trim().uppercase().take(6)
+        if (trimmed.isNotEmpty()) {
+            context.dataStore.edit { it[Keys.CURRENCY] = trimmed }
+        }
+    }
+
+    suspend fun setWeekStart(weekStart: String) {
+        val allowed = setOf("Saturday", "Sunday", "Monday")
+        if (weekStart in allowed) {
+            context.dataStore.edit { it[Keys.WEEK_START] = weekStart }
+        }
+    }
+
+    suspend fun setTimeFormat(timeFormat: String) {
+        val allowed = setOf("12h", "24h")
+        if (timeFormat in allowed) {
+            context.dataStore.edit { it[Keys.TIME_FORMAT] = timeFormat }
+        }
+    }
+
+    suspend fun setAiRequireApproval(required: Boolean) {
+        context.dataStore.edit { it[Keys.AI_REQUIRE_APPROVAL] = required }
+    }
+
+    suspend fun setAppLockEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.APP_LOCK_ENABLED] = enabled }
     }
 }
