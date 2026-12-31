@@ -148,4 +148,42 @@ class MyLifeDaoTest {
         assertTrue(dao.getAllLessons().first().paid)
         assertEquals(1, dao.getAllTransactions().size)
     }
+
+    @Test
+    fun plannerAndTutoring_searchAndAtomicCascadeDeleteWork() = runBlocking {
+        val plannerDao = db.plannerTaskDao()
+        plannerDao.upsert(
+            PlannerTaskEntity(id = "s1", title = "Prepare physics slides", dateIso = "2026-12-31", category = "Study")
+        )
+        plannerDao.upsert(
+            PlannerTaskEntity(id = "s2", title = "Buy groceries", dateIso = "2026-12-31", category = "Personal")
+        )
+        val found = plannerDao.search("physics").first()
+        assertEquals(1, found.size)
+        assertEquals("s1", found.first().id)
+
+        val lifeDao = db.lifeModulesDao()
+        lifeDao.upsertStudent(
+            TutoringStudentEntity(
+                id = "st_del",
+                label = "Student B",
+                subject = "Physics",
+                scheduleNote = "Tue 18:00",
+                ratePerLesson = 700.0
+            )
+        )
+        lifeDao.upsertLesson(
+            TutoringLessonEntity(
+                id = "ls_del",
+                studentId = "st_del",
+                dateIso = "2026-12-31",
+                attended = true,
+                paid = false,
+                amount = 700.0
+            )
+        )
+        lifeDao.deleteStudentAndLessons("st_del")
+        assertTrue(lifeDao.getAllStudents().none { it.id == "st_del" })
+        assertTrue(lifeDao.getAllLessons().none { it.studentId == "st_del" })
+    }
 }

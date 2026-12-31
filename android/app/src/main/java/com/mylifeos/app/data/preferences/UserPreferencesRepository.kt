@@ -20,8 +20,28 @@ data class UserPreferences(
     val weekStart: String = "Saturday",
     val timeFormat: String = "12h",
     val aiRequireApproval: Boolean = true,
-    val appLockEnabled: Boolean = false
+    val appLockEnabled: Boolean = false,
+    val dashboardShowPrayerCard: Boolean = true,
+    val dashboardShowQuickCapture: Boolean = true,
+    val dashboardCompactMode: Boolean = false,
+    val aiBackendBaseUrl: String = ""
 )
+
+object PreferencesValidation {
+    val ALLOWED_CURRENCIES = setOf("BDT", "USD", "EUR", "GBP", "SAR", "AED", "INR")
+    val ALLOWED_WEEK_STARTS = setOf("Saturday", "Sunday", "Monday")
+    val ALLOWED_TIME_FORMATS = setOf("12h", "24h")
+
+    fun normalizeHttpsBackendUrl(raw: String): String? {
+        val trimmed = raw.trim().trimEnd('/')
+        if (trimmed.isEmpty()) return ""
+        return if (trimmed.startsWith("https://") && !trimmed.contains(" ")) {
+            trimmed.take(256)
+        } else {
+            null
+        }
+    }
+}
 
 class UserPreferencesRepository(private val context: Context) {
     private object Keys {
@@ -32,6 +52,10 @@ class UserPreferencesRepository(private val context: Context) {
         val TIME_FORMAT = stringPreferencesKey("time_format")
         val AI_REQUIRE_APPROVAL = booleanPreferencesKey("ai_require_approval")
         val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
+        val DASHBOARD_SHOW_PRAYER = booleanPreferencesKey("dashboard_show_prayer")
+        val DASHBOARD_SHOW_CAPTURE = booleanPreferencesKey("dashboard_show_capture")
+        val DASHBOARD_COMPACT = booleanPreferencesKey("dashboard_compact")
+        val AI_BACKEND_URL = stringPreferencesKey("ai_backend_base_url")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -44,7 +68,11 @@ class UserPreferencesRepository(private val context: Context) {
             weekStart = prefs[Keys.WEEK_START] ?: "Saturday",
             timeFormat = prefs[Keys.TIME_FORMAT] ?: "12h",
             aiRequireApproval = prefs[Keys.AI_REQUIRE_APPROVAL] ?: true,
-            appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false
+            appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false,
+            dashboardShowPrayerCard = prefs[Keys.DASHBOARD_SHOW_PRAYER] ?: true,
+            dashboardShowQuickCapture = prefs[Keys.DASHBOARD_SHOW_CAPTURE] ?: true,
+            dashboardCompactMode = prefs[Keys.DASHBOARD_COMPACT] ?: false,
+            aiBackendBaseUrl = prefs[Keys.AI_BACKEND_URL] ?: ""
         )
     }
 
@@ -57,22 +85,20 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     suspend fun setCurrency(currency: String) {
-        val trimmed = currency.trim().uppercase().take(6)
-        if (trimmed.isNotEmpty()) {
-            context.dataStore.edit { it[Keys.CURRENCY] = trimmed }
+        val normalized = currency.trim().uppercase()
+        if (normalized in PreferencesValidation.ALLOWED_CURRENCIES) {
+            context.dataStore.edit { it[Keys.CURRENCY] = normalized }
         }
     }
 
     suspend fun setWeekStart(weekStart: String) {
-        val allowed = setOf("Saturday", "Sunday", "Monday")
-        if (weekStart in allowed) {
+        if (weekStart in PreferencesValidation.ALLOWED_WEEK_STARTS) {
             context.dataStore.edit { it[Keys.WEEK_START] = weekStart }
         }
     }
 
     suspend fun setTimeFormat(timeFormat: String) {
-        val allowed = setOf("12h", "24h")
-        if (timeFormat in allowed) {
+        if (timeFormat in PreferencesValidation.ALLOWED_TIME_FORMATS) {
             context.dataStore.edit { it[Keys.TIME_FORMAT] = timeFormat }
         }
     }
@@ -83,5 +109,23 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setAppLockEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.APP_LOCK_ENABLED] = enabled }
+    }
+
+    suspend fun setDashboardShowPrayerCard(show: Boolean) {
+        context.dataStore.edit { it[Keys.DASHBOARD_SHOW_PRAYER] = show }
+    }
+
+    suspend fun setDashboardShowQuickCapture(show: Boolean) {
+        context.dataStore.edit { it[Keys.DASHBOARD_SHOW_CAPTURE] = show }
+    }
+
+    suspend fun setDashboardCompactMode(compact: Boolean) {
+        context.dataStore.edit { it[Keys.DASHBOARD_COMPACT] = compact }
+    }
+
+    suspend fun setAiBackendBaseUrl(rawUrl: String): Boolean {
+        val normalized = PreferencesValidation.normalizeHttpsBackendUrl(rawUrl) ?: return false
+        context.dataStore.edit { it[Keys.AI_BACKEND_URL] = normalized }
+        return true
     }
 }

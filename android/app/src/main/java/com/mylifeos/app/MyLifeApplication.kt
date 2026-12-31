@@ -9,7 +9,12 @@ import com.mylifeos.app.data.repository.HealthRepository
 import com.mylifeos.app.data.repository.LifeModulesRepository
 import com.mylifeos.app.data.repository.PlannerRepository
 import com.mylifeos.app.data.repository.StudyRepository
+import com.mylifeos.app.planner.PlannerAlarmScheduler
 import com.mylifeos.app.planner.ReminderNotificationHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class MyLifeApplication : Application() {
     lateinit var database: MyLifeDatabase
@@ -32,6 +37,11 @@ class MyLifeApplication : Application() {
 
     lateinit var backupManager: BackupManager
         private set
+
+    lateinit var alarmScheduler: PlannerAlarmScheduler
+        private set
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
@@ -61,6 +71,13 @@ class MyLifeApplication : Application() {
         studyRepository = StudyRepository(database.studyDao())
         lifeModulesRepository = LifeModulesRepository(database.lifeModulesDao())
         backupManager = BackupManager(database, preferencesRepository)
+        alarmScheduler = PlannerAlarmScheduler(applicationContext)
         ReminderNotificationHelper.ensureChannel(applicationContext)
+        appScope.launch {
+            runCatching {
+                val activeReminders = database.plannerTaskDao().getActiveReminders()
+                alarmScheduler.rescheduleAll(activeReminders)
+            }
+        }
     }
 }

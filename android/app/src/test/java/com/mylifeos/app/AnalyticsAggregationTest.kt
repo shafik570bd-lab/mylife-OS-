@@ -82,7 +82,64 @@ class AnalyticsAggregationTest {
 
         assertNull(snapshot.sleep.avgDurationMinutes)
         assertNull(snapshot.hydration.avgDailyWaterMl)
+        assertNull(snapshot.goals.avgProgressPct)
         assertEquals(0, snapshot.finance.transactionCount)
         assertEquals(0.0, snapshot.finance.net, 0.001)
+    }
+
+    @Test
+    fun habitsGoalsAndUnifiedTimeline_aggregateRealRecords() {
+        val habits = listOf(
+            com.mylifeos.app.data.local.HabitEntity(
+                id = "h1",
+                name = "Read 20m",
+                schedule = "daily",
+                completedDatesCsv = "2026-12-29,2026-12-30,2026-12-01"
+            )
+        )
+        val goals = listOf(
+            com.mylifeos.app.data.local.LifeGoalEntity(
+                id = "g1",
+                horizon = "medium",
+                category = "Study",
+                title = "Finish literature review",
+                progressPct = 60
+            )
+        )
+        val snapshot = AnalyticsAggregationEngine.summarizePeriod(
+            startDateIso = "2026-12-25",
+            endDateIso = "2026-12-31",
+            tasks = emptyList(),
+            studySessions = emptyList(),
+            sleepRecords = emptyList(),
+            exercises = emptyList(),
+            waterLogs = emptyList(),
+            transactions = emptyList(),
+            journalEntries = emptyList(),
+            habits = habits,
+            goals = goals
+        )
+        assertEquals(1, snapshot.habits.totalHabits)
+        assertEquals(2, snapshot.habits.totalCheckInsInRange)
+        assertEquals(60, snapshot.goals.avgProgressPct)
+
+        val timeline = AnalyticsAggregationEngine.buildUnifiedTimeline(
+            tasks = emptyList(),
+            studySessions = listOf(
+                com.mylifeos.app.data.local.StudySessionEntity(
+                    id = "st1",
+                    dateIso = "2026-12-31",
+                    topic = "SM-2 review",
+                    durationMinutes = 30,
+                    mode = "pomodoro"
+                )
+            ),
+            sleepRecords = emptyList(),
+            exercises = emptyList(),
+            transactions = emptyList(),
+            journalEntries = emptyList()
+        )
+        assertEquals(1, timeline.size)
+        assertEquals("Study", timeline.first().domain)
     }
 }

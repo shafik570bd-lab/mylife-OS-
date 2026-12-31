@@ -1,8 +1,10 @@
 package com.mylifeos.app.planner
 
+import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -11,12 +13,21 @@ import androidx.work.WorkerParameters
 import com.mylifeos.app.MyLifeApplication
 
 /**
- * Receives BOOT_COMPLETED and delegates reminder re-evaluation to WorkManager
- * so BroadcastReceiver.onReceive returns quickly without blocking the main thread.
+ * Receives device lifecycle broadcasts (BOOT_COMPLETED, time changes, time-zone changes,
+ * app updates, and exact-alarm permission changes) and delegates reminder rescheduling
+ * to WorkManager so BroadcastReceiver.onReceive returns quickly.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+        val action = intent.action ?: return
+        val shouldReschedule = action == Intent.ACTION_BOOT_COMPLETED ||
+            action == Intent.ACTION_TIMEZONE_CHANGED ||
+            action == Intent.ACTION_TIME_CHANGED ||
+            action == Intent.ACTION_MY_PACKAGE_REPLACED ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED)
+
+        if (shouldReschedule) {
             val request = OneTimeWorkRequestBuilder<ReminderRescheduleWorker>().build()
             WorkManager.getInstance(context).enqueueUniqueWork(
                 ReminderRescheduleWorker.UNIQUE_WORK_NAME,
@@ -34,15 +45,8 @@ class ReminderRescheduleWorker(
 
     override suspend fun doWork(): Result {
         val app = applicationContext as? MyLifeApplication ?: return Result.failure()
-        val scheduler = PlannerAlarmScheduler(applicationContext)
         val reminders = app.database.plannerTaskDao().getActiveReminders()
-
-        // Evaluate alarm capability transparently per reminder.
-        // Actual AlarmManager PendingIntent dispatch & notification channel posting
-        // are left to the notification receiver step before Phase 9 release.
-        reminders.forEach { task ->
-            scheduler.evaluateReminderCapability(task.exactAlarmRequested)
-        }
+        app.alarmScheduler.rescheduleAll(reminders)
         return Result.success()
     }
 

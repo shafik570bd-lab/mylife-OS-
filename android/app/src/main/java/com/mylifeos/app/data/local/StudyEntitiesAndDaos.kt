@@ -92,6 +92,9 @@ interface StudyDao {
     @Query("SELECT * FROM study_courses ORDER BY title ASC")
     suspend fun getAllCourses(): List<StudyCourseEntity>
 
+    @Query("SELECT * FROM study_courses WHERE code LIKE '%' || :query || '%' OR title LIKE '%' || :query || '%' ORDER BY title ASC")
+    fun searchCourses(query: String): Flow<List<StudyCourseEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCourse(course: StudyCourseEntity)
 
@@ -104,6 +107,9 @@ interface StudyDao {
 
     @Query("SELECT * FROM study_sessions ORDER BY dateIso DESC")
     suspend fun getAllSessions(): List<StudySessionEntity>
+
+    @Query("SELECT * FROM study_sessions WHERE courseId = :courseId ORDER BY dateIso DESC")
+    fun observeSessionsForCourse(courseId: String): Flow<List<StudySessionEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSession(session: StudySessionEntity)
@@ -118,6 +124,9 @@ interface StudyDao {
     @Query("SELECT * FROM study_notes ORDER BY updatedAtIso DESC")
     suspend fun getAllNotes(): List<StudyNoteEntity>
 
+    @Query("SELECT * FROM study_notes WHERE title LIKE '%' || :query || '%' OR content LIKE '%' || :query || '%' ORDER BY updatedAtIso DESC")
+    fun searchNotes(query: String): Flow<List<StudyNoteEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertNote(note: StudyNoteEntity)
 
@@ -130,6 +139,9 @@ interface StudyDao {
 
     @Query("SELECT * FROM academic_items ORDER BY dueDateIso ASC")
     suspend fun getAllAcademicItems(): List<AcademicItemEntity>
+
+    @Query("SELECT * FROM academic_items WHERE completed = :completed ORDER BY dueDateIso ASC")
+    fun observeAcademicItemsByStatus(completed: Boolean): Flow<List<AcademicItemEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAcademicItem(item: AcademicItemEntity)
@@ -166,6 +178,12 @@ interface StudyDao {
     @Query("SELECT * FROM reading_items ORDER BY title ASC")
     suspend fun getAllReadingItems(): List<ReadingItemEntity>
 
+    @Query("SELECT * FROM reading_items WHERE title LIKE '%' || :query || '%' OR COALESCE(author, '') LIKE '%' || :query || '%' ORDER BY title ASC")
+    fun searchReadingItems(query: String): Flow<List<ReadingItemEntity>>
+
+    @Query("SELECT * FROM reading_items WHERE status = :status ORDER BY title ASC")
+    fun observeReadingByStatus(status: String): Flow<List<ReadingItemEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertReadingItem(item: ReadingItemEntity)
 
@@ -176,10 +194,13 @@ interface StudyDao {
     suspend fun deleteReadingItemById(id: String)
 
     // Research progression stages
-    @Query("SELECT * FROM research_stages")
+    @Query("SELECT * FROM research_stages ORDER BY targetPeriod ASC, title ASC")
     fun observeResearchStages(): Flow<List<ResearchStageEntity>>
 
-    @Query("SELECT * FROM research_stages")
+    @Query("SELECT * FROM research_stages WHERE level = :level ORDER BY targetPeriod ASC, title ASC")
+    fun observeResearchByLevel(level: String): Flow<List<ResearchStageEntity>>
+
+    @Query("SELECT * FROM research_stages ORDER BY targetPeriod ASC, title ASC")
     suspend fun getAllResearchStages(): List<ResearchStageEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

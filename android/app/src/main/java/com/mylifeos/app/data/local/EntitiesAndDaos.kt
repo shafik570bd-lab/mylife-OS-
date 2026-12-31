@@ -49,7 +49,13 @@ interface DashboardSectionDao {
     suspend fun getAll(): List<DashboardSectionEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSection(section: DashboardSectionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(sections: List<DashboardSectionEntity>)
+
+    @Query("UPDATE dashboard_sections SET isVisible = :visible, updatedAtEpochMs = :updatedAt WHERE sectionKey = :sectionKey")
+    suspend fun setVisibility(sectionKey: String, visible: Boolean, updatedAt: Long = System.currentTimeMillis())
 
     @Query("DELETE FROM dashboard_sections")
     suspend fun clearAll()
@@ -63,8 +69,14 @@ interface QuickCaptureDao {
     @Query("SELECT * FROM quick_captures ORDER BY createdAtEpochMs DESC")
     suspend fun getAll(): List<QuickCaptureEntity>
 
+    @Query("SELECT * FROM quick_captures WHERE content LIKE '%' || :query || '%' OR category LIKE '%' || :query || '%' ORDER BY createdAtEpochMs DESC")
+    fun search(query: String): Flow<List<QuickCaptureEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(item: QuickCaptureEntity): Long
+
+    @Query("UPDATE quick_captures SET content = :content, category = :category WHERE id = :id")
+    suspend fun updateContent(id: Long, content: String, category: String)
 
     @Query("DELETE FROM quick_captures WHERE id = :id")
     suspend fun deleteById(id: Long)
@@ -83,6 +95,9 @@ interface AiActionLogDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(log: AiActionLogEntity): Long
+
+    @Query("DELETE FROM ai_action_logs WHERE id = :id")
+    suspend fun deleteById(id: Long)
 
     @Query("DELETE FROM ai_action_logs")
     suspend fun clearAll()

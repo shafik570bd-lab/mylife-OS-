@@ -72,6 +72,10 @@ class BackupManager(
                 .put("timeFormat", prefs.timeFormat)
                 .put("aiRequireApproval", prefs.aiRequireApproval)
                 .put("appLockEnabled", prefs.appLockEnabled)
+                .put("dashboardShowPrayerCard", prefs.dashboardShowPrayerCard)
+                .put("dashboardShowQuickCapture", prefs.dashboardShowQuickCapture)
+                .put("dashboardCompactMode", prefs.dashboardCompactMode)
+                .put("aiBackendBaseUrl", prefs.aiBackendBaseUrl)
         )
 
         data.put("sections", JSONArray().apply {
@@ -1003,6 +1007,18 @@ class BackupManager(
                     p.optStringOrNull("timeFormat")?.let { preferencesRepository.setTimeFormat(it) }
                     if (p.has("aiRequireApproval")) {
                         preferencesRepository.setAiRequireApproval(p.optBoolean("aiRequireApproval", true))
+                    }
+                    if (p.has("dashboardShowPrayerCard")) {
+                        preferencesRepository.setDashboardShowPrayerCard(p.optBoolean("dashboardShowPrayerCard", true))
+                    }
+                    if (p.has("dashboardShowQuickCapture")) {
+                        preferencesRepository.setDashboardShowQuickCapture(p.optBoolean("dashboardShowQuickCapture", true))
+                    }
+                    if (p.has("dashboardCompactMode")) {
+                        preferencesRepository.setDashboardCompactMode(p.optBoolean("dashboardCompactMode", false))
+                    }
+                    p.optStringOrNull("aiBackendBaseUrl")?.let { url ->
+                        preferencesRepository.setAiBackendBaseUrl(url)
                     }
                 }
 

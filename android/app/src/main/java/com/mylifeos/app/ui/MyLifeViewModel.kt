@@ -1,6 +1,7 @@
 package com.mylifeos.app.ui
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -11,9 +12,11 @@ import com.mylifeos.app.data.backup.BackupValidationResult
 import com.mylifeos.app.data.backup.ValidatedBackupArchive
 import com.mylifeos.app.data.local.AcademicItemEntity
 import com.mylifeos.app.data.local.AiActionLogEntity
+import com.mylifeos.app.data.local.DashboardSectionEntity
 import com.mylifeos.app.data.local.ExerciseEntryEntity
 import com.mylifeos.app.data.local.FinanceTransactionEntity
 import com.mylifeos.app.data.local.FlashcardEntity
+import com.mylifeos.app.data.local.GoalMilestoneEntity
 import com.mylifeos.app.data.local.HabitEntity
 import com.mylifeos.app.data.local.JournalEntryEntity
 import com.mylifeos.app.data.local.LifeGoalEntity
@@ -25,6 +28,8 @@ import com.mylifeos.app.data.local.PrayerLogEntity
 import com.mylifeos.app.data.local.QuickCaptureEntity
 import com.mylifeos.app.data.local.ReadingItemEntity
 import com.mylifeos.app.data.local.ResearchStageEntity
+import com.mylifeos.app.data.local.RoutineEntity
+import com.mylifeos.app.data.local.RoutineStepEntity
 import com.mylifeos.app.data.local.SavingsGoalEntity
 import com.mylifeos.app.data.local.ShoppingItemEntity
 import com.mylifeos.app.data.local.SleepRecordEntity
@@ -43,6 +48,10 @@ import com.mylifeos.app.data.repository.HealthRepository
 import com.mylifeos.app.data.repository.LifeModulesRepository
 import com.mylifeos.app.data.repository.PlannerRepository
 import com.mylifeos.app.data.repository.StudyRepository
+import com.mylifeos.app.planner.AlarmScheduleResult
+import com.mylifeos.app.planner.PlannerAlarmScheduler
+import com.mylifeos.app.study.Sm2Scheduler
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -67,7 +76,8 @@ class MyLifeViewModel(
     private val healthRepository: HealthRepository,
     private val studyRepository: StudyRepository,
     private val lifeModulesRepository: LifeModulesRepository,
-    private val backupManager: BackupManager
+    private val backupManager: BackupManager,
+    private val alarmScheduler: PlannerAlarmScheduler
 ) : ViewModel() {
 
     val todayIso: String = LocalDate.now().toString()
@@ -82,6 +92,10 @@ class MyLifeViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserPreferences())
 
     // Dashboard & AI logs
+    val dashboardSections: StateFlow<List<DashboardSectionEntity>> =
+        database.dashboardSectionDao().observeSections()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val quickCaptures: StateFlow<List<QuickCaptureEntity>> = database.quickCaptureDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -92,15 +106,27 @@ class MyLifeViewModel(
     val allTasks: StateFlow<List<PlannerTaskEntity>> = plannerRepository.observeAllTasks()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val routines: StateFlow<List<RoutineEntity>> = plannerRepository.observeRoutines()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val goalMilestones: StateFlow<List<GoalMilestoneEntity>> = plannerRepository.observeMilestones()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val carryForwardCandidates: StateFlow<List<PlannerTaskEntity>> =
         plannerRepository.observeCarryForwardCandidates(todayIso)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun observeRoutineSteps(routineId: String): Flow<List<RoutineStepEntity>> =
+        plannerRepository.observeRoutineSteps(routineId)
 
     // Health
     val meals: StateFlow<List<MealEntryEntity>> = healthRepository.observeMeals()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val waterToday: StateFlow<List<WaterLogEntity>> = healthRepository.observeWaterForDate(todayIso)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val allWaterLogs: StateFlow<List<WaterLogEntity>> = healthRepository.observeAllWater()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val exercises: StateFlow<List<ExerciseEntryEntity>> = healthRepository.observeExercises()
@@ -163,12 +189,89 @@ class MyLifeViewModel(
         lifeModulesRepository.observePrayerLogsForDate(todayIso)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val allPrayerLogs: StateFlow<List<PrayerLogEntity>> =
+        lifeModulesRepository.observeAllPrayerLogs()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val journalEntries: StateFlow<List<JournalEntryEntity>> = lifeModulesRepository.observeJournalEntries()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    // Reminder delivery statuses (keyed by task ID)
+    private val _reminderStatuses = MutableStateFlow<Map<String, AlarmScheduleResult>>(emptyMap())
+    val reminderStatuses: StateFlow<Map<String, AlarmScheduleResult>> = _reminderStatuses.asStateFlow()
+
+    init {
+        ensureDefaultDashboardSections()
+        refreshReminderStatuses()
+    }
 
     // Backup UI state
     private val _backupState = MutableStateFlow<BackupUiState>(BackupUiState.Idle)
     val backupState: StateFlow<BackupUiState> = _backupState.asStateFlow()
+
+    // Global error & busy state for honest feedback on DB/IO failures
+    private val _uiError = MutableStateFlow<String?>(null)
+    val uiError: StateFlow<String?> = _uiError.asStateFlow()
+
+    private val _isBusy = MutableStateFlow(false)
+    val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    fun clearUiError() {
+        _uiError.value = null
+    }
+
+    private fun runDbAction(errorPrefix: String, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (err: Exception) {
+                _uiError.value = "$errorPrefix: ${err.message ?: "unexpected error"}"
+            }
+        }
+    }
+
+    // Dashboard configuration actions (persisted in Room dashboard_sections)
+    fun ensureDefaultDashboardSections() {
+        runDbAction("Could not initialize dashboard widgets") {
+            val existing = database.dashboardSectionDao().getAll()
+            val existingKeys = existing.map { it.sectionKey }.toSet()
+            var nextOrder = (existing.maxOfOrNull { it.displayOrder } ?: -1) + 1
+            val missing = DEFAULT_DASHBOARD_SECTION_KEYS.filterNot { it in existingKeys }
+                .map { key ->
+                    DashboardSectionEntity(
+                        sectionKey = key,
+                        displayOrder = nextOrder++,
+                        isVisible = true
+                    )
+                }
+            if (missing.isNotEmpty()) {
+                database.dashboardSectionDao().upsertAll(missing)
+            }
+        }
+    }
+
+    fun toggleDashboardSection(sectionKey: String, visible: Boolean) {
+        runDbAction("Could not update dashboard widget visibility") {
+            database.dashboardSectionDao().setVisibility(sectionKey, visible)
+        }
+    }
+
+    fun moveDashboardSection(sectionKey: String, delta: Int) {
+        if (delta == 0) return
+        runDbAction("Could not reorder dashboard widgets") {
+            val current = database.dashboardSectionDao().getAll().sortedBy { it.displayOrder }.toMutableList()
+            val index = current.indexOfFirst { it.sectionKey == sectionKey }
+            if (index == -1) return@runDbAction
+            val targetIndex = (index + delta).coerceIn(0, current.lastIndex)
+            if (targetIndex == index) return@runDbAction
+            val item = current.removeAt(index)
+            current.add(targetIndex, item)
+            val reindexed = current.mapIndexed { idx, section ->
+                section.copy(displayOrder = idx, updatedAtEpochMs = System.currentTimeMillis())
+            }
+            database.dashboardSectionDao().upsertAll(reindexed)
+        }
+    }
 
     // Quick Capture actions
     fun addQuickCapture(content: String, category: String = "note") {
@@ -204,72 +307,233 @@ class MyLifeViewModel(
         viewModelScope.launch { database.aiActionLogDao().clearAll() }
     }
 
+    fun canPostNotifications(): Boolean = alarmScheduler.canPostNotifications()
+
+    fun canScheduleExactAlarms(): Boolean = alarmScheduler.canScheduleExactAlarms()
+
+    fun exactAlarmSettingsIntent(): Intent? = alarmScheduler.buildExactAlarmSettingsIntent()
+
+    fun appNotificationSettingsIntent(): Intent = alarmScheduler.buildAppNotificationSettingsIntent()
+
+    fun refreshReminderStatuses() {
+        viewModelScope.launch {
+            runCatching {
+                val active = plannerRepository.getActiveReminders()
+                _reminderStatuses.value = alarmScheduler.rescheduleAll(active)
+            }
+        }
+    }
+
+    private fun isReminderEligible(task: PlannerTaskEntity): Boolean =
+        !task.done && (task.kind == "reminder" || task.exactAlarmRequested) && !task.dueTime.isNullOrBlank()
+
     // Planner actions
     fun addTask(
         title: String,
         category: String = "Personal",
         priority: String = "medium",
         dueTime: String? = null,
-        isReminder: Boolean = false
+        isReminder: Boolean = false,
+        dateIso: String = todayIso,
+        kind: String? = null,
+        recurrence: String = "none",
+        durationMinutes: Int? = null,
+        notes: String? = null
     ) {
         val clean = title.trim()
         if (clean.isEmpty()) return
-        viewModelScope.launch {
-            plannerRepository.upsertTask(
-                PlannerTaskEntity(
-                    id = newId("task"),
-                    title = clean,
-                    dateIso = todayIso,
-                    dueTime = dueTime?.trim()?.takeIf { it.isNotEmpty() },
-                    category = category,
-                    priority = priority,
-                    kind = if (isReminder) "reminder" else "task",
-                    exactAlarmRequested = isReminder
-                )
-            )
+        val resolvedKind = kind ?: if (isReminder) "reminder" else "task"
+        val resolvedDate = dateIso.trim().takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) } ?: todayIso
+        val task = PlannerTaskEntity(
+            id = newId("task"),
+            title = clean,
+            dateIso = resolvedDate,
+            dueTime = dueTime?.trim()?.takeIf { it.isNotEmpty() },
+            durationMinutes = durationMinutes?.takeIf { it > 0 },
+            category = category,
+            priority = priority,
+            kind = resolvedKind,
+            recurrence = recurrence,
+            notes = notes?.trim()?.takeIf { it.isNotEmpty() },
+            exactAlarmRequested = isReminder || resolvedKind == "reminder"
+        )
+        runDbAction("Could not save task") {
+            plannerRepository.upsertTask(task)
+            if (isReminderEligible(task)) {
+                val result = alarmScheduler.scheduleReminder(task)
+                _reminderStatuses.value = _reminderStatuses.value + (task.id to result)
+            }
+        }
+    }
+
+    fun updateTask(task: PlannerTaskEntity) {
+        if (task.title.isBlank()) return
+        val cleaned = task.copy(
+            title = task.title.trim(),
+            dueTime = task.dueTime?.trim()?.takeIf { it.isNotEmpty() },
+            notes = task.notes?.trim()?.takeIf { it.isNotEmpty() },
+            updatedAtEpochMs = System.currentTimeMillis()
+        )
+        runDbAction("Could not update task") {
+            plannerRepository.upsertTask(cleaned)
+            if (isReminderEligible(cleaned)) {
+                val result = alarmScheduler.scheduleReminder(cleaned)
+                _reminderStatuses.value = _reminderStatuses.value + (cleaned.id to result)
+            } else {
+                alarmScheduler.cancelReminder(cleaned.id)
+                _reminderStatuses.value = _reminderStatuses.value - cleaned.id
+            }
         }
     }
 
     fun toggleTaskDone(id: String, done: Boolean) {
-        viewModelScope.launch { plannerRepository.setTaskDone(id, done) }
+        runDbAction("Could not update task status") {
+            plannerRepository.setTaskDone(id, done)
+            if (done) {
+                alarmScheduler.cancelReminder(id)
+                _reminderStatuses.value = _reminderStatuses.value - id
+            } else {
+                val task = plannerRepository.getTaskById(id)
+                if (task != null && isReminderEligible(task)) {
+                    val result = alarmScheduler.scheduleReminder(task)
+                    _reminderStatuses.value = _reminderStatuses.value + (task.id to result)
+                }
+            }
+        }
     }
 
     fun deleteTask(id: String) {
-        viewModelScope.launch { plannerRepository.deleteTaskById(id) }
+        runDbAction("Could not delete task") {
+            alarmScheduler.cancelReminder(id)
+            _reminderStatuses.value = _reminderStatuses.value - id
+            plannerRepository.deleteTaskById(id)
+        }
     }
 
     fun carryForwardAllOverdue() {
         val ids = carryForwardCandidates.value.map { it.id }
         if (ids.isEmpty()) return
-        viewModelScope.launch { plannerRepository.carryForward(ids, todayIso) }
+        runDbAction("Could not carry forward tasks") {
+            plannerRepository.carryForward(ids, todayIso)
+            refreshReminderStatuses()
+        }
+    }
+
+    fun addRoutine(
+        name: String,
+        recurrence: String,
+        firstStepTitle: String,
+        startTime: String,
+        durationMinutes: Int,
+        category: String = "Personal"
+    ) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return
+        val routineId = newId("rtn")
+        val steps = if (firstStepTitle.isNotBlank()) {
+            listOf(
+                RoutineStepEntity(
+                    id = newId("rst"),
+                    routineId = routineId,
+                    title = firstStepTitle.trim(),
+                    startTime = startTime.trim().ifBlank { "07:00" },
+                    durationMinutes = durationMinutes.coerceAtLeast(1),
+                    category = category.ifBlank { "Personal" }
+                )
+            )
+        } else {
+            emptyList()
+        }
+        runDbAction("Could not save routine") {
+            plannerRepository.upsertRoutine(
+                RoutineEntity(
+                    id = routineId,
+                    name = cleanName,
+                    recurrence = recurrence.ifBlank { "daily" },
+                    active = true
+                ),
+                steps
+            )
+        }
+    }
+
+    fun deleteRoutine(id: String) {
+        runDbAction("Could not delete routine") { plannerRepository.deleteRoutineById(id) }
+    }
+
+    fun addGoalMilestone(
+        level: String,
+        title: String,
+        periodLabel: String,
+        category: String = "Personal"
+    ) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) return
+        runDbAction("Could not save milestone") {
+            plannerRepository.upsertMilestone(
+                GoalMilestoneEntity(
+                    id = newId("ms"),
+                    level = level.ifBlank { "monthly" },
+                    title = cleanTitle,
+                    periodLabel = periodLabel.trim().ifBlank { todayIso.take(7) },
+                    category = category.ifBlank { "Personal" },
+                    status = "planned"
+                )
+            )
+        }
+    }
+
+    fun cycleMilestoneStatus(node: GoalMilestoneEntity) {
+        val next = when (node.status) {
+            "planned" -> "active"
+            "active" -> "completed"
+            else -> "planned"
+        }
+        runDbAction("Could not update milestone status") {
+            plannerRepository.updateMilestoneStatus(node.id, next)
+        }
+    }
+
+    fun deleteMilestone(id: String) {
+        runDbAction("Could not delete milestone") { plannerRepository.deleteMilestoneById(id) }
     }
 
     // Health actions
-    fun addMeal(slot: String, description: String, optionalCalories: Int? = null) {
+    fun addMeal(
+        slot: String,
+        description: String,
+        optionalCalories: Int? = null,
+        portion: String? = null,
+        optionalProteinG: Int? = null,
+        notes: String? = null
+    ) {
         val clean = description.trim()
         if (clean.isEmpty()) return
-        viewModelScope.launch {
+        runDbAction("Could not log meal") {
             healthRepository.upsertMeal(
                 MealEntryEntity(
                     id = newId("meal"),
                     dateIso = todayIso,
                     time = currentTimeString(),
-                    slot = slot,
+                    slot = slot.ifBlank { "meal" },
                     description = clean,
-                    optionalCalories = optionalCalories,
-                    nutritionIsEstimate = optionalCalories != null
+                    portion = portion?.trim()?.takeIf { it.isNotEmpty() },
+                    optionalCalories = optionalCalories?.takeIf { it >= 0 },
+                    optionalProteinG = optionalProteinG?.takeIf { it >= 0 },
+                    nutritionIsEstimate = optionalCalories != null || optionalProteinG != null,
+                    notes = notes?.trim()?.takeIf { it.isNotEmpty() }
                 )
             )
         }
     }
 
     fun deleteMeal(id: String) {
-        viewModelScope.launch { healthRepository.deleteMealById(id) }
+        runDbAction("Could not delete meal") { healthRepository.deleteMealById(id) }
     }
 
     fun addWater(amountMl: Int = 250) {
         if (amountMl <= 0) return
-        viewModelScope.launch {
+        runDbAction("Could not log water") {
             healthRepository.upsertWater(
                 WaterLogEntity(
                     id = newId("water"),
@@ -281,29 +545,47 @@ class MyLifeViewModel(
         }
     }
 
-    fun addExercise(type: String, durationMinutes: Int, intensity: String = "moderate") {
+    fun deleteWater(id: String) {
+        runDbAction("Could not delete water log") { healthRepository.deleteWaterById(id) }
+    }
+
+    fun addExercise(
+        type: String,
+        durationMinutes: Int,
+        intensity: String = "moderate",
+        notes: String? = null
+    ) {
         val cleanType = type.trim()
         if (cleanType.isEmpty() || durationMinutes <= 0) return
-        viewModelScope.launch {
+        runDbAction("Could not log exercise") {
             healthRepository.upsertExercise(
                 ExerciseEntryEntity(
                     id = newId("ex"),
                     dateIso = todayIso,
                     type = cleanType,
                     durationMinutes = durationMinutes,
-                    intensity = intensity
+                    intensity = intensity.ifBlank { "moderate" },
+                    notes = notes?.trim()?.takeIf { it.isNotEmpty() }
                 )
             )
         }
     }
 
     fun deleteExercise(id: String) {
-        viewModelScope.launch { healthRepository.deleteExerciseById(id) }
+        runDbAction("Could not delete exercise") { healthRepository.deleteExerciseById(id) }
     }
 
-    fun addSleep(bedtime: String, wakeTime: String, durationMinutes: Int, quality: Int) {
+    fun addSleep(
+        bedtime: String,
+        wakeTime: String,
+        durationMinutes: Int,
+        quality: Int,
+        tiredness: Int = 2,
+        isRestDay: Boolean = false,
+        notes: String? = null
+    ) {
         if (durationMinutes <= 0) return
-        viewModelScope.launch {
+        runDbAction("Could not log sleep") {
             healthRepository.upsertSleep(
                 SleepRecordEntity(
                     id = newId("sleep"),
@@ -312,14 +594,52 @@ class MyLifeViewModel(
                     wakeTime = wakeTime.ifBlank { "07:00" },
                     durationMinutes = durationMinutes,
                     quality = quality.coerceIn(1, 5),
-                    daytimeTiredness = 2
+                    daytimeTiredness = tiredness.coerceIn(1, 5),
+                    isRestDay = isRestDay,
+                    notes = notes?.trim()?.takeIf { it.isNotEmpty() }
                 )
             )
         }
     }
 
+    fun deleteSleep(id: String) {
+        runDbAction("Could not delete sleep record") { healthRepository.deleteSleepById(id) }
+    }
+
+    fun addPhysicalHealthRecord(
+        kind: String,
+        title: String,
+        weightKg: Double? = null,
+        selfReportedSeverity: Int? = null,
+        observations: String? = null,
+        recoveryNotes: String? = null
+    ) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) return
+        runDbAction("Could not save health journal record") {
+            healthRepository.upsertPhysicalHealth(
+                PhysicalHealthRecordEntity(
+                    id = newId("ph"),
+                    kind = kind.ifBlank { "symptom" },
+                    title = cleanTitle,
+                    startDateIso = todayIso,
+                    selfReportedSeverity = selfReportedSeverity?.coerceIn(1, 5),
+                    weightKg = weightKg?.takeIf { it > 0.0 },
+                    observations = observations?.trim()?.takeIf { it.isNotEmpty() },
+                    recoveryNotes = recoveryNotes?.trim()?.takeIf { it.isNotEmpty() }
+                )
+            )
+        }
+    }
+
+    fun deletePhysicalHealth(id: String) {
+        runDbAction("Could not delete health journal record") {
+            healthRepository.deletePhysicalHealthById(id)
+        }
+    }
+
     fun addWellbeing(mood: Int, stress: Int, energy: Int, stateLabel: String, reflection: String) {
-        viewModelScope.launch {
+        runDbAction("Could not save wellbeing check-in") {
             healthRepository.upsertWellbeing(
                 WellbeingCheckInEntity(
                     id = newId("wb"),
@@ -333,6 +653,10 @@ class MyLifeViewModel(
                 )
             )
         }
+    }
+
+    fun deleteWellbeing(id: String) {
+        runDbAction("Could not delete wellbeing check-in") { healthRepository.deleteWellbeingById(id) }
     }
 
     // Study actions
@@ -350,17 +674,31 @@ class MyLifeViewModel(
         }
     }
 
-    fun deleteCourse(id: String) {
-        viewModelScope.launch { studyRepository.deleteCourseById(id) }
+    fun updateCourse(course: StudyCourseEntity) {
+        if (course.title.isBlank()) return
+        runDbAction("Could not update course") {
+            studyRepository.upsertCourse(
+                course.copy(
+                    code = course.code.trim().ifBlank { "GEN" },
+                    title = course.title.trim(),
+                    semester = course.semester.trim().ifBlank { "Current" }
+                )
+            )
+        }
     }
 
-    fun addStudySession(topic: String, durationMinutes: Int, mode: String = "focus") {
+    fun deleteCourse(id: String) {
+        runDbAction("Could not delete course") { studyRepository.deleteCourseById(id) }
+    }
+
+    fun addStudySession(topic: String, durationMinutes: Int, mode: String = "focus", courseId: String? = null) {
         if (topic.isBlank() || durationMinutes <= 0) return
-        viewModelScope.launch {
+        runDbAction("Could not log study session") {
             studyRepository.upsertSession(
                 StudySessionEntity(
                     id = newId("ss"),
                     dateIso = todayIso,
+                    courseId = courseId,
                     topic = topic.trim(),
                     durationMinutes = durationMinutes,
                     mode = mode
@@ -370,15 +708,16 @@ class MyLifeViewModel(
     }
 
     fun deleteStudySession(id: String) {
-        viewModelScope.launch { studyRepository.deleteSessionById(id) }
+        runDbAction("Could not delete study session") { studyRepository.deleteSessionById(id) }
     }
 
-    fun addStudyNote(title: String, content: String) {
+    fun addStudyNote(title: String, content: String, courseId: String? = null) {
         if (title.isBlank() && content.isBlank()) return
-        viewModelScope.launch {
+        runDbAction("Could not save study note") {
             studyRepository.upsertNote(
                 StudyNoteEntity(
                     id = newId("note"),
+                    courseId = courseId,
                     title = title.trim().ifBlank { "Untitled Note" },
                     content = content.trim(),
                     updatedAtIso = todayIso
@@ -387,13 +726,30 @@ class MyLifeViewModel(
         }
     }
 
+    fun updateStudyNote(note: StudyNoteEntity) {
+        if (note.title.isBlank() && note.content.isBlank()) return
+        runDbAction("Could not update study note") {
+            studyRepository.upsertNote(
+                note.copy(
+                    title = note.title.trim().ifBlank { "Untitled Note" },
+                    content = note.content.trim(),
+                    updatedAtIso = todayIso
+                )
+            )
+        }
+    }
+
+    fun addIslamicNote(title: String, content: String) {
+        addStudyNote(title = title, content = content, courseId = ISLAMIC_STUDIES_COURSE_ID)
+    }
+
     fun deleteStudyNote(id: String) {
-        viewModelScope.launch { studyRepository.deleteNoteById(id) }
+        runDbAction("Could not delete study note") { studyRepository.deleteNoteById(id) }
     }
 
     fun addAcademicItem(title: String, kind: String, dueDateIso: String) {
         if (title.isBlank()) return
-        viewModelScope.launch {
+        runDbAction("Could not add academic item") {
             studyRepository.upsertAcademicItem(
                 AcademicItemEntity(
                     id = newId("acad"),
@@ -406,16 +762,16 @@ class MyLifeViewModel(
     }
 
     fun toggleAcademicItem(id: String, completed: Boolean) {
-        viewModelScope.launch { studyRepository.setAcademicItemCompleted(id, completed) }
+        runDbAction("Could not update academic item") { studyRepository.setAcademicItemCompleted(id, completed) }
     }
 
     fun deleteAcademicItem(id: String) {
-        viewModelScope.launch { studyRepository.deleteAcademicItemById(id) }
+        runDbAction("Could not delete academic item") { studyRepository.deleteAcademicItemById(id) }
     }
 
     fun addFlashcard(front: String, back: String) {
         if (front.isBlank() || back.isBlank()) return
-        viewModelScope.launch {
+        runDbAction("Could not save flashcard") {
             studyRepository.upsertFlashcard(
                 FlashcardEntity(
                     id = newId("fc"),
@@ -427,13 +783,26 @@ class MyLifeViewModel(
         }
     }
 
-    fun deleteFlashcard(id: String) {
-        viewModelScope.launch { studyRepository.deleteFlashcardById(id) }
+    fun reviewFlashcard(card: FlashcardEntity, quality: Int) {
+        val updated = Sm2Scheduler.schedule(card = card, quality = quality, todayIso = todayIso)
+        runDbAction("Could not schedule flashcard review") {
+            studyRepository.upsertFlashcard(updated)
+        }
     }
 
-    fun addReadingItem(title: String, author: String, totalPages: Int, kind: String = "book") {
+    fun deleteFlashcard(id: String) {
+        runDbAction("Could not delete flashcard") { studyRepository.deleteFlashcardById(id) }
+    }
+
+    fun addReadingItem(
+        title: String,
+        author: String,
+        totalPages: Int,
+        kind: String = "book",
+        notes: String? = null
+    ) {
         if (title.isBlank()) return
-        viewModelScope.launch {
+        runDbAction("Could not save reading item") {
             studyRepository.upsertReadingItem(
                 ReadingItemEntity(
                     id = newId("read"),
@@ -442,10 +811,21 @@ class MyLifeViewModel(
                     kind = kind,
                     status = "to_read",
                     currentPage = 0,
-                    totalPages = totalPages.coerceAtLeast(1)
+                    totalPages = totalPages.coerceAtLeast(1),
+                    notes = notes?.trim()?.takeIf { it.isNotEmpty() }
                 )
             )
         }
+    }
+
+    fun addIslamicReading(title: String, author: String, totalPages: Int) {
+        addReadingItem(
+            title = title,
+            author = author,
+            totalPages = totalPages,
+            kind = "book",
+            notes = ISLAMIC_STUDIES_TAG
+        )
     }
 
     fun updateReadingProgress(item: ReadingItemEntity, newPage: Int) {
@@ -494,7 +874,7 @@ class MyLifeViewModel(
     // Tutoring actions
     fun addStudent(label: String, subject: String, rate: Double) {
         if (label.isBlank() || subject.isBlank()) return
-        viewModelScope.launch {
+        runDbAction("Could not add student") {
             lifeModulesRepository.upsertStudent(
                 TutoringStudentEntity(
                     id = newId("stu"),
@@ -507,8 +887,14 @@ class MyLifeViewModel(
         }
     }
 
+    fun deleteStudentAndLessons(id: String) {
+        runDbAction("Could not delete student") {
+            lifeModulesRepository.deleteStudentAndLessons(id)
+        }
+    }
+
     fun addLessonForStudent(student: TutoringStudentEntity) {
-        viewModelScope.launch {
+        runDbAction("Could not log tutoring lesson") {
             lifeModulesRepository.upsertLesson(
                 TutoringLessonEntity(
                     id = newId("les"),
@@ -522,9 +908,21 @@ class MyLifeViewModel(
         }
     }
 
+    fun toggleLessonAttended(id: String, attended: Boolean) {
+        runDbAction("Could not update lesson attendance") {
+            lifeModulesRepository.setLessonAttended(id, attended)
+        }
+    }
+
+    fun deleteLesson(id: String) {
+        runDbAction("Could not delete tutoring lesson") {
+            lifeModulesRepository.deleteLessonById(id)
+        }
+    }
+
     fun markLessonPaidWithIncome(lesson: TutoringLessonEntity, studentLabel: String) {
         if (lesson.paid) return
-        viewModelScope.launch {
+        runDbAction("Could not record tutoring payment") {
             lifeModulesRepository.recordTutoringPaymentAndIncome(
                 lessonId = lesson.id,
                 incomeEntry = FinanceTransactionEntity(
@@ -543,7 +941,7 @@ class MyLifeViewModel(
     // Finance actions
     fun addTransaction(kind: String, category: String, description: String, amount: Double) {
         if (description.isBlank() || amount <= 0.0) return
-        viewModelScope.launch {
+        runDbAction("Could not record transaction") {
             lifeModulesRepository.upsertTransaction(
                 FinanceTransactionEntity(
                     id = newId("tx"),
@@ -558,12 +956,12 @@ class MyLifeViewModel(
     }
 
     fun deleteTransaction(id: String) {
-        viewModelScope.launch { lifeModulesRepository.deleteTransaction(id) }
+        runDbAction("Could not delete transaction") { lifeModulesRepository.deleteTransaction(id) }
     }
 
     fun addSavingsGoal(title: String, target: Double, saved: Double = 0.0) {
         if (title.isBlank() || target <= 0.0) return
-        viewModelScope.launch {
+        runDbAction("Could not save savings goal") {
             lifeModulesRepository.upsertSavingsGoal(
                 SavingsGoalEntity(
                     id = newId("sav"),
@@ -575,22 +973,42 @@ class MyLifeViewModel(
         }
     }
 
+    fun updateSavingsGoalSaved(goal: SavingsGoalEntity, newSaved: Double) {
+        runDbAction("Could not update savings goal") {
+            lifeModulesRepository.upsertSavingsGoal(
+                goal.copy(savedAmount = newSaved.coerceAtLeast(0.0))
+            )
+        }
+    }
+
+    fun deleteSavingsGoal(id: String) {
+        runDbAction("Could not delete savings goal") {
+            lifeModulesRepository.deleteSavingsGoalById(id)
+        }
+    }
+
     fun addShoppingItem(label: String, estimatedCost: Double? = null) {
         if (label.isBlank()) return
-        viewModelScope.launch {
+        runDbAction("Could not add shopping item") {
             lifeModulesRepository.upsertShoppingItem(
                 ShoppingItemEntity(
                     id = newId("shop"),
                     label = label.trim(),
-                    estimatedCost = estimatedCost
+                    estimatedCost = estimatedCost?.takeIf { it >= 0.0 }
                 )
             )
         }
     }
 
     fun toggleShoppingItem(item: ShoppingItemEntity) {
-        viewModelScope.launch {
+        runDbAction("Could not update shopping item") {
             lifeModulesRepository.upsertShoppingItem(item.copy(checked = !item.checked))
+        }
+    }
+
+    fun deleteShoppingItem(id: String) {
+        runDbAction("Could not delete shopping item") {
+            lifeModulesRepository.deleteShoppingItem(id)
         }
     }
 
@@ -669,12 +1087,12 @@ class MyLifeViewModel(
 
     fun addJournalEntry(title: String, body: String, kind: String = "daily") {
         if (title.isBlank() && body.isBlank()) return
-        viewModelScope.launch {
+        runDbAction("Could not save journal entry") {
             lifeModulesRepository.upsertJournalEntry(
                 JournalEntryEntity(
                     id = newId("jrn"),
                     dateIso = todayIso,
-                    kind = kind,
+                    kind = kind.ifBlank { "daily" },
                     title = title.trim().ifBlank { "Reflection" },
                     body = body.trim()
                 )
@@ -682,8 +1100,20 @@ class MyLifeViewModel(
         }
     }
 
+    fun updateJournalEntry(entry: JournalEntryEntity) {
+        if (entry.title.isBlank() && entry.body.isBlank()) return
+        runDbAction("Could not update journal entry") {
+            lifeModulesRepository.upsertJournalEntry(
+                entry.copy(
+                    title = entry.title.trim().ifBlank { "Reflection" },
+                    body = entry.body.trim()
+                )
+            )
+        }
+    }
+
     fun deleteJournalEntry(id: String) {
-        viewModelScope.launch { lifeModulesRepository.deleteJournalEntry(id) }
+        runDbAction("Could not delete journal entry") { lifeModulesRepository.deleteJournalEntry(id) }
     }
 
     // Preferences setters
@@ -708,33 +1138,72 @@ class MyLifeViewModel(
     }
 
     fun setAiRequireApproval(required: Boolean) {
-        viewModelScope.launch { preferencesRepository.setAiRequireApproval(required) }
+        runDbAction("Could not update AI preference") {
+            preferencesRepository.setAiRequireApproval(required)
+        }
+    }
+
+    fun setDashboardShowPrayerCard(show: Boolean) {
+        runDbAction("Could not update dashboard preference") {
+            preferencesRepository.setDashboardShowPrayerCard(show)
+        }
+    }
+
+    fun setDashboardShowQuickCapture(show: Boolean) {
+        runDbAction("Could not update dashboard preference") {
+            preferencesRepository.setDashboardShowQuickCapture(show)
+        }
+    }
+
+    fun setDashboardCompactMode(compact: Boolean) {
+        runDbAction("Could not update dashboard preference") {
+            preferencesRepository.setDashboardCompactMode(compact)
+        }
+    }
+
+    fun setAiBackendBaseUrl(rawUrl: String) {
+        viewModelScope.launch {
+            val saved = preferencesRepository.setAiBackendBaseUrl(rawUrl)
+            if (!saved) {
+                _uiError.value = "Backend URL must start with https:// (or leave empty for offline-only mode)."
+            }
+        }
     }
 
     // Backup & Restore (SAF)
     fun exportBackup(context: Context, uri: Uri) {
         viewModelScope.launch {
-            val result = backupManager.writeExportToUri(context, uri)
-            _backupState.value = result.fold(
-                onSuccess = { bytes ->
-                    BackupUiState.Message("Plaintext JSON backup exported ($bytes bytes).")
-                },
-                onFailure = { err ->
-                    BackupUiState.Message("Export failed: ${err.message}", isError = true)
-                }
-            )
+            _isBusy.value = true
+            try {
+                val result = backupManager.writeExportToUri(context, uri)
+                _backupState.value = result.fold(
+                    onSuccess = { bytes ->
+                        BackupUiState.Message("Plaintext JSON backup exported ($bytes bytes).")
+                    },
+                    onFailure = { err ->
+                        BackupUiState.Message("Export failed: ${err.message}", isError = true)
+                    }
+                )
+            } finally {
+                _isBusy.value = false
+            }
         }
     }
 
     fun inspectImportBackup(context: Context, uri: Uri) {
         viewModelScope.launch {
-            when (val validation = backupManager.inspectImportUri(context, uri)) {
-                is BackupValidationResult.Valid -> {
-                    _backupState.value = BackupUiState.PendingRestore(validation.archive)
+            _isBusy.value = true
+            try {
+                when (val validation = backupManager.inspectImportUri(context, uri)) {
+                    is BackupValidationResult.Valid -> {
+                        _backupState.value = BackupUiState.PendingRestore(validation.archive)
+                    }
+                    is BackupValidationResult.Invalid -> {
+                        _backupState.value = BackupUiState.Message(validation.reason, isError = true)
+                    }
                 }
-                is BackupValidationResult.Invalid -> {
-                    _backupState.value = BackupUiState.Message(validation.reason, isError = true)
-                }
+            } finally {
+                _isBusy.value = false
             }
         }
     }
@@ -742,15 +1211,20 @@ class MyLifeViewModel(
     fun confirmPendingRestore() {
         val pending = _backupState.value as? BackupUiState.PendingRestore ?: return
         viewModelScope.launch {
-            val result = backupManager.restoreValidatedArchive(pending.archive)
-            _backupState.value = result.fold(
-                onSuccess = { count ->
-                    BackupUiState.Message("Restore complete ($count records imported).")
-                },
-                onFailure = { err ->
-                    BackupUiState.Message("Restore failed: ${err.message}", isError = true)
-                }
-            )
+            _isBusy.value = true
+            try {
+                val result = backupManager.restoreValidatedArchive(pending.archive)
+                _backupState.value = result.fold(
+                    onSuccess = { count ->
+                        BackupUiState.Message("Restore complete ($count records imported).")
+                    },
+                    onFailure = { err ->
+                        BackupUiState.Message("Restore failed: ${err.message}", isError = true)
+                    }
+                )
+            } finally {
+                _isBusy.value = false
+            }
         }
     }
 
@@ -760,9 +1234,32 @@ class MyLifeViewModel(
 
     fun resetAllLocalData() {
         viewModelScope.launch {
-            backupManager.clearAllLocalData()
-            _backupState.value = BackupUiState.Message("All local records have been cleared.")
+            _isBusy.value = true
+            try {
+                backupManager.clearAllLocalData()
+                _backupState.value = BackupUiState.Message("All local records have been cleared.")
+            } catch (err: Exception) {
+                _backupState.value = BackupUiState.Message("Reset failed: ${err.message}", isError = true)
+            } finally {
+                _isBusy.value = false
+            }
         }
+    }
+
+    companion object {
+        const val ISLAMIC_STUDIES_COURSE_ID = "islamic_studies"
+        const val ISLAMIC_STUDIES_TAG = "islamic_studies"
+
+        val DEFAULT_DASHBOARD_SECTION_KEYS = listOf(
+            "overview",
+            "priority_tasks",
+            "upcoming_events",
+            "study",
+            "habits_goals",
+            "health",
+            "prayer",
+            "quick_capture"
+        )
     }
 }
 
@@ -777,7 +1274,8 @@ class MyLifeViewModelFactory(private val app: MyLifeApplication) : ViewModelProv
                 healthRepository = app.healthRepository,
                 studyRepository = app.studyRepository,
                 lifeModulesRepository = app.lifeModulesRepository,
-                backupManager = app.backupManager
+                backupManager = app.backupManager,
+                alarmScheduler = app.alarmScheduler
             ) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

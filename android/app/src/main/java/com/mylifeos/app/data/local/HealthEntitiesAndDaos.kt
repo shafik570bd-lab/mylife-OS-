@@ -91,6 +91,12 @@ interface MealDao {
     @Query("SELECT * FROM meal_entries ORDER BY dateIso DESC, time DESC")
     suspend fun getAll(): List<MealEntryEntity>
 
+    @Query("SELECT * FROM meal_entries WHERE dateIso = :dateIso ORDER BY time DESC")
+    fun observeForDate(dateIso: String): Flow<List<MealEntryEntity>>
+
+    @Query("SELECT * FROM meal_entries WHERE description LIKE '%' || :query || '%' OR slot LIKE '%' || :query || '%' OR COALESCE(notes, '') LIKE '%' || :query || '%' ORDER BY dateIso DESC, time DESC")
+    fun search(query: String): Flow<List<MealEntryEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entry: MealEntryEntity)
 
@@ -139,6 +145,9 @@ interface ExerciseDao {
     @Query("SELECT * FROM exercise_entries ORDER BY dateIso DESC")
     suspend fun getAll(): List<ExerciseEntryEntity>
 
+    @Query("SELECT * FROM exercise_entries WHERE dateIso BETWEEN :startIso AND :endIso ORDER BY dateIso DESC")
+    fun observeForDateRange(startIso: String, endIso: String): Flow<List<ExerciseEntryEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entry: ExerciseEntryEntity)
 
@@ -163,6 +172,9 @@ interface PhysicalHealthDao {
     @Query("SELECT * FROM physical_health_records ORDER BY startDateIso DESC")
     suspend fun getAll(): List<PhysicalHealthRecordEntity>
 
+    @Query("SELECT * FROM physical_health_records WHERE title LIKE '%' || :query || '%' OR kind LIKE '%' || :query || '%' OR COALESCE(observations, '') LIKE '%' || :query || '%' ORDER BY startDateIso DESC")
+    fun search(query: String): Flow<List<PhysicalHealthRecordEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entry: PhysicalHealthRecordEntity)
 
@@ -184,6 +196,9 @@ interface WellbeingDao {
     @Query("SELECT * FROM wellbeing_checkins ORDER BY dateIso DESC")
     suspend fun getAll(): List<WellbeingCheckInEntity>
 
+    @Query("SELECT * FROM wellbeing_checkins WHERE dateIso BETWEEN :startIso AND :endIso ORDER BY dateIso DESC")
+    fun observeForDateRange(startIso: String, endIso: String): Flow<List<WellbeingCheckInEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entry: WellbeingCheckInEntity)
 
@@ -204,6 +219,9 @@ interface SleepDao {
 
     @Query("SELECT * FROM sleep_records ORDER BY dateIso DESC")
     suspend fun getAll(): List<SleepRecordEntity>
+
+    @Query("SELECT * FROM sleep_records WHERE dateIso BETWEEN :startIso AND :endIso ORDER BY dateIso DESC")
+    fun observeForDateRange(startIso: String, endIso: String): Flow<List<SleepRecordEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entry: SleepRecordEntity)

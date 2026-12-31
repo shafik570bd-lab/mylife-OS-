@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -24,6 +25,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -46,14 +48,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.mylifeos.app.R
+import com.mylifeos.app.data.local.JournalEntryEntity
 import com.mylifeos.app.data.preferences.AppLanguage
 import com.mylifeos.app.data.preferences.AppThemeMode
 import com.mylifeos.app.ui.BackupUiState
 import com.mylifeos.app.ui.MyLifeViewModel
+import java.time.LocalDate
 
 @Composable
 fun LifeScreen(viewModel: MyLifeViewModel) {
-    val tabs = listOf("Health", "Tutoring", "Finance", "Goals & Habits", "Prayer & Journal")
+    val tabs = listOf("Health", "Tutoring", "Finance", "Goals & Habits", "Islamic & Prayer", "Journal")
     var selectedTab by remember { mutableIntStateOf(0) }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -76,71 +80,146 @@ fun LifeScreen(viewModel: MyLifeViewModel) {
             1 -> TutoringTab(viewModel)
             2 -> FinanceTab(viewModel)
             3 -> GoalsHabitsTab(viewModel)
-            4 -> PrayerJournalTab(viewModel)
+            4 -> IslamicPrayerTab(viewModel)
+            5 -> JournalTab(viewModel)
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HealthTab(viewModel: MyLifeViewModel) {
     val meals by viewModel.meals.collectAsState()
     val waterToday by viewModel.waterToday.collectAsState()
     val exercises by viewModel.exercises.collectAsState()
     val sleep by viewModel.sleepRecords.collectAsState()
+    val physicalHealth by viewModel.physicalHealth.collectAsState()
     val wellbeing by viewModel.wellbeingCheckIns.collectAsState()
 
+    var mealSlot by remember { mutableStateOf("breakfast") }
     var mealDesc by remember { mutableStateOf("") }
+    var mealPortion by remember { mutableStateOf("") }
+    var mealKcal by remember { mutableStateOf("") }
+    var mealProtein by remember { mutableStateOf("") }
+
     var exType by remember { mutableStateOf("") }
     var exMin by remember { mutableStateOf("30") }
+    var exIntensity by remember { mutableStateOf("moderate") }
+    var exNotes by remember { mutableStateOf("") }
+
+    var bedtime by remember { mutableStateOf("23:00") }
+    var wakeTime by remember { mutableStateOf("06:30") }
     var sleepHours by remember { mutableStateOf("7") }
-    var wbNote by remember { mutableStateOf("") }
+    var sleepQuality by remember { mutableIntStateOf(4) }
+    var sleepRestDay by remember { mutableStateOf(false) }
+    var sleepNotes by remember { mutableStateOf("") }
+
+    var phKind by remember { mutableStateOf("symptom") }
+    var phTitle by remember { mutableStateOf("") }
+    var phWeight by remember { mutableStateOf("") }
+    var phNotes by remember { mutableStateOf("") }
+
     var wbMood by remember { mutableIntStateOf(3) }
+    var wbStress by remember { mutableIntStateOf(2) }
+    var wbEnergy by remember { mutableIntStateOf(3) }
+    var wbNote by remember { mutableStateOf("") }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Water
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column {
-                        Text("Water today", style = MaterialTheme.typography.titleSmall)
-                        Text("${waterToday.sumOf { it.amountMl }} ml", style = MaterialTheme.typography.headlineSmall)
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text("Water today", style = MaterialTheme.typography.titleSmall)
+                            Text("${waterToday.sumOf { it.amountMl }} ml", style = MaterialTheme.typography.headlineSmall)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = { viewModel.addWater(250) }) { Text("+250 ml") }
+                            OutlinedButton(onClick = { viewModel.addWater(500) }) { Text("+500 ml") }
+                        }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(onClick = { viewModel.addWater(250) }) { Text("+250 ml") }
-                        OutlinedButton(onClick = { viewModel.addWater(500) }) { Text("+500 ml") }
+                    waterToday.take(4).forEach { w ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${w.time} • ${w.amountMl} ml", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { viewModel.deleteWater(w.id) }) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete water log")
+                            }
+                        }
                     }
                 }
             }
         }
 
+        // Meals
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Meals", style = MaterialTheme.typography.titleSmall)
+                    Text("Meals & optional nutrition estimates", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("breakfast", "lunch", "dinner", "snack").forEach { s ->
+                            FilterChip(selected = mealSlot == s, onClick = { mealSlot = s }, label = { Text(s.replaceFirstChar { it.uppercase() }) })
+                        }
+                    }
                     OutlinedTextField(mealDesc, { mealDesc = it }, label = { Text("What did you eat?") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(mealPortion, { mealPortion = it }, label = { Text("Portion") }, modifier = Modifier.weight(1f), singleLine = true)
+                        OutlinedTextField(
+                            mealKcal,
+                            { mealKcal = it },
+                            label = { Text("kcal (est)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(0.7f),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            mealProtein,
+                            { mealProtein = it },
+                            label = { Text("Prot g") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(0.6f),
+                            singleLine = true
+                        )
+                    }
                     Button(
+                        enabled = mealDesc.isNotBlank(),
                         onClick = {
-                            viewModel.addMeal("meal", mealDesc)
+                            viewModel.addMeal(
+                                slot = mealSlot,
+                                description = mealDesc,
+                                optionalCalories = mealKcal.toIntOrNull(),
+                                portion = mealPortion,
+                                optionalProteinG = mealProtein.toIntOrNull()
+                            )
                             mealDesc = ""
+                            mealPortion = ""
+                            mealKcal = ""
+                            mealProtein = ""
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Log meal") }
                 }
             }
         }
-
-        items(meals.take(5), key = { it.id }) { m ->
+        items(meals.take(8), key = { it.id }) { m ->
             Card(modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(m.description, style = MaterialTheme.typography.bodyMedium)
-                        Text("${m.dateIso} • ${m.time}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${m.slot.replaceFirstChar { it.uppercase() }}: ${m.description}", style = MaterialTheme.typography.bodyMedium)
+                        val meta = buildString {
+                            append("${m.dateIso} • ${m.time}")
+                            m.portion?.let { append(" • $it") }
+                            m.optionalCalories?.let { append(" • ~${it} kcal") }
+                            m.optionalProteinG?.let { append(" • ~${it}g prot") }
+                        }
+                        Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(onClick = { viewModel.deleteMeal(m.id) }) {
                         Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete")
@@ -149,10 +228,11 @@ private fun HealthTab(viewModel: MyLifeViewModel) {
             }
         }
 
+        // Exercise
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Exercise & Sleep", style = MaterialTheme.typography.titleSmall)
+                    Text("Exercise & workouts", style = MaterialTheme.typography.titleSmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(exType, { exType = it }, label = { Text("Activity") }, modifier = Modifier.weight(1f), singleLine = true)
                         OutlinedTextField(
@@ -164,54 +244,184 @@ private fun HealthTab(viewModel: MyLifeViewModel) {
                             singleLine = true
                         )
                     }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("light", "moderate", "vigorous").forEach { i ->
+                            FilterChip(selected = exIntensity == i, onClick = { exIntensity = i }, label = { Text(i.replaceFirstChar { it.uppercase() }) })
+                        }
+                    }
+                    OutlinedTextField(exNotes, { exNotes = it }, label = { Text("Sets / reps / notes (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     Button(
+                        enabled = exType.isNotBlank() && (exMin.toIntOrNull() ?: 0) > 0,
                         onClick = {
-                            viewModel.addExercise(exType, exMin.toIntOrNull() ?: 30)
+                            viewModel.addExercise(exType, exMin.toIntOrNull() ?: 30, exIntensity, exNotes)
                             exType = ""
+                            exNotes = ""
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Log exercise (${exercises.size} total)") }
-
-                    OutlinedTextField(
-                        sleepHours,
-                        { sleepHours = it },
-                        label = { Text("Sleep hours") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            val hrs = (sleepHours.toIntOrNull() ?: 7).coerceIn(1, 18)
-                            viewModel.addSleep("23:00", "06:00", hrs * 60, 4)
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Log sleep (${sleep.size} total)") }
+                    ) { Text("Log exercise") }
+                }
+            }
+        }
+        items(exercises.take(6), key = { it.id }) { ex ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("${ex.type} (${ex.durationMinutes} min)", style = MaterialTheme.typography.bodyMedium)
+                        Text("${ex.dateIso} • ${ex.intensity}${ex.notes?.let { " • $it" } ?: ""}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { viewModel.deleteExercise(ex.id) }) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete exercise")
+                    }
                 }
             }
         }
 
+        // Sleep & Recovery
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Wellbeing check-in (personal log, non-medical)", style = MaterialTheme.typography.titleSmall)
+                    Text("Sleep & recovery", style = MaterialTheme.typography.titleSmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        (1..5).forEach { score ->
-                            FilterChip(
-                                selected = wbMood == score,
-                                onClick = { wbMood = score },
-                                label = { Text("$score") }
-                            )
+                        OutlinedTextField(bedtime, { bedtime = it }, label = { Text("Bedtime") }, modifier = Modifier.weight(1f), singleLine = true)
+                        OutlinedTextField(wakeTime, { wakeTime = it }, label = { Text("Wake") }, modifier = Modifier.weight(1f), singleLine = true)
+                        OutlinedTextField(
+                            sleepHours,
+                            { sleepHours = it },
+                            label = { Text("Hrs") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(0.6f),
+                            singleLine = true
+                        )
+                    }
+                    Text("Sleep quality (1–5)", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        (1..5).forEach { q ->
+                            FilterChip(selected = sleepQuality == q, onClick = { sleepQuality = q }, label = { Text("$q") })
                         }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Rest / recovery day", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = sleepRestDay, onCheckedChange = { sleepRestDay = it })
+                    }
+                    OutlinedTextField(sleepNotes, { sleepNotes = it }, label = { Text("Recovery observations (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedButton(
+                        onClick = {
+                            val hrs = (sleepHours.toIntOrNull() ?: 7).coerceIn(1, 18)
+                            viewModel.addSleep(bedtime, wakeTime, hrs * 60, sleepQuality, isRestDay = sleepRestDay, notes = sleepNotes)
+                            sleepNotes = ""
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Log sleep") }
+                }
+            }
+        }
+        items(sleep.take(5), key = { it.id }) { sl ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("${sl.durationMinutes / 60}h ${sl.durationMinutes % 60}m • quality ${sl.quality}/5${if (sl.isRestDay) " • rest day" else ""}", style = MaterialTheme.typography.bodyMedium)
+                        Text("${sl.dateIso} • ${sl.bedtime}–${sl.wakeTime}${sl.notes?.let { " • $it" } ?: ""}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { viewModel.deleteSleep(sl.id) }) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete sleep")
+                    }
+                }
+            }
+        }
+
+        // Physical Health Journal (non-diagnostic)
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Physical health journal (personal log, non-diagnostic)", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("symptom", "condition", "medication", "appointment", "weight").forEach { k ->
+                            FilterChip(selected = phKind == k, onClick = { phKind = k }, label = { Text(k.replaceFirstChar { it.uppercase() }) })
+                        }
+                    }
+                    OutlinedTextField(phTitle, { phTitle = it }, label = { Text("Entry title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(
+                        phWeight,
+                        { phWeight = it },
+                        label = { Text("Weight kg (optional)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(phNotes, { phNotes = it }, label = { Text("Observations / recovery notes") }, modifier = Modifier.fillMaxWidth())
+                    Button(
+                        enabled = phTitle.isNotBlank(),
+                        onClick = {
+                            viewModel.addPhysicalHealthRecord(phKind, phTitle, phWeight.toDoubleOrNull(), observations = phNotes)
+                            phTitle = ""
+                            phWeight = ""
+                            phNotes = ""
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Save health journal record") }
+                }
+            }
+        }
+        items(physicalHealth.take(6), key = { it.id }) { ph ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("${ph.kind.replaceFirstChar { it.uppercase() }}: ${ph.title}", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "${ph.startDateIso}${ph.weightKg?.let { " • ${it} kg" } ?: ""}${ph.observations?.let { " • $it" } ?: ""}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = { viewModel.deletePhysicalHealth(ph.id) }) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete record")
+                    }
+                }
+            }
+        }
+
+        // Mental wellbeing check-ins (descriptive & non-diagnostic)
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Wellbeing check-in (descriptive, non-medical)", style = MaterialTheme.typography.titleSmall)
+                    Text("Mood (1–5)", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        (1..5).forEach { s -> FilterChip(selected = wbMood == s, onClick = { wbMood = s }, label = { Text("$s") }) }
+                    }
+                    Text("Stress (1–5)", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        (1..5).forEach { s -> FilterChip(selected = wbStress == s, onClick = { wbStress = s }, label = { Text("$s") }) }
+                    }
+                    Text("Energy (1–5)", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        (1..5).forEach { s -> FilterChip(selected = wbEnergy == s, onClick = { wbEnergy = s }, label = { Text("$s") }) }
                     }
                     OutlinedTextField(wbNote, { wbNote = it }, label = { Text("Short reflection (optional)") }, modifier = Modifier.fillMaxWidth())
                     Button(
                         onClick = {
-                            viewModel.addWellbeing(wbMood, 3, wbMood, "logged", wbNote)
+                            viewModel.addWellbeing(wbMood, wbStress, wbEnergy, "logged", wbNote)
                             wbNote = ""
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Save check-in (${wellbeing.size} total)") }
+                    ) { Text("Save check-in") }
+                }
+            }
+        }
+        items(wellbeing.take(5), key = { it.id }) { wb ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("${wb.dateIso} • Mood ${wb.mood}/5 • Stress ${wb.stress}/5 • Energy ${wb.energy}/5", style = MaterialTheme.typography.bodySmall)
+                        wb.reflection?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    }
+                    IconButton(onClick = { viewModel.deleteWellbeing(wb.id) }) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete check-in")
+                    }
                 }
             }
         }
@@ -227,6 +437,22 @@ private fun TutoringTab(viewModel: MyLifeViewModel) {
     var label by remember { mutableStateOf("") }
     var subject by remember { mutableStateOf("") }
     var rate by remember { mutableStateOf("500") }
+    var pendingDeleteStudentId by remember { mutableStateOf<String?>(null) }
+
+    if (pendingDeleteStudentId != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDeleteStudentId = null },
+            title = { Text("Delete student?") },
+            text = { Text("This deletes the student label and their linked tutoring lessons atomically.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDeleteStudentId?.let { viewModel.deleteStudentAndLessons(it) }
+                    pendingDeleteStudentId = null
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDeleteStudentId = null }) { Text("Cancel") } }
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -235,7 +461,7 @@ private fun TutoringTab(viewModel: MyLifeViewModel) {
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Use anonymized student labels (e.g., Student A).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Use privacy-conscious labels (e.g., Student A).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(label, { label = it }, label = { Text("Student label") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     OutlinedTextField(subject, { subject = it }, label = { Text("Subject") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     OutlinedTextField(
@@ -247,6 +473,7 @@ private fun TutoringTab(viewModel: MyLifeViewModel) {
                         singleLine = true
                     )
                     Button(
+                        enabled = label.isNotBlank() && subject.isNotBlank(),
                         onClick = {
                             viewModel.addStudent(label, subject, rate.toDoubleOrNull() ?: 0.0)
                             label = ""
@@ -268,8 +495,9 @@ private fun TutoringTab(viewModel: MyLifeViewModel) {
                             Text("${s.label} — ${s.subject}", style = MaterialTheme.typography.titleSmall)
                             Text("${s.ratePerLesson} ${prefs.currency} / lesson", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        OutlinedButton(onClick = { viewModel.addLessonForStudent(s) }) {
-                            Text("+ Lesson")
+                        OutlinedButton(onClick = { viewModel.addLessonForStudent(s) }) { Text("+ Lesson") }
+                        IconButton(onClick = { pendingDeleteStudentId = s.id }) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete student")
                         }
                     }
                 }
@@ -277,22 +505,32 @@ private fun TutoringTab(viewModel: MyLifeViewModel) {
         }
 
         if (lessons.isNotEmpty()) {
-            item { Text("Recent lessons", style = MaterialTheme.typography.titleSmall) }
+            item { Text("Tutoring sessions & payments", style = MaterialTheme.typography.titleSmall) }
             items(lessons, key = { it.id }) { l ->
                 val studentLabel = students.firstOrNull { it.id == l.studentId }?.label ?: "Student"
                 Card(modifier = Modifier.fillMaxWidth()) {
-                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("$studentLabel • ${l.dateIso}", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                "${l.amount} ${prefs.currency} • ${if (l.paid) "Paid" else "Unpaid"}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("$studentLabel • ${l.dateIso}", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "${l.amount} ${prefs.currency} • ${if (l.attended) "Attended" else "Missed"} • ${if (l.paid) "Paid" else "Unpaid"}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(onClick = { viewModel.deleteLesson(l.id) }) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete lesson")
+                            }
                         }
-                        if (!l.paid) {
-                            Button(onClick = { viewModel.markLessonPaidWithIncome(l, studentLabel) }) {
-                                Text("Mark Paid")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { viewModel.toggleLessonAttended(l.id, !l.attended) }) {
+                                Text(if (l.attended) "Mark missed" else "Mark attended")
+                            }
+                            if (!l.paid) {
+                                Button(onClick = { viewModel.markLessonPaidWithIncome(l, studentLabel) }) {
+                                    Text("Mark Paid → Income")
+                                }
                             }
                         }
                     }
@@ -302,21 +540,41 @@ private fun TutoringTab(viewModel: MyLifeViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FinanceTab(viewModel: MyLifeViewModel) {
     val transactions by viewModel.transactions.collectAsState()
+    val savingsGoals by viewModel.savingsGoals.collectAsState()
     val shopping by viewModel.shoppingItems.collectAsState()
     val prefs by viewModel.preferences.collectAsState()
 
+    var monthFilter by remember { mutableStateOf(viewModel.todayIso.take(7)) }
+    var searchQuery by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("expense") }
     var category by remember { mutableStateOf("General") }
     var description by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
+
+    var savTitle by remember { mutableStateOf("") }
+    var savTarget by remember { mutableStateOf("") }
     var shoppingLabel by remember { mutableStateOf("") }
+    var shoppingEst by remember { mutableStateOf("") }
     var pendingDeleteId by remember { mutableStateOf<String?>(null) }
 
-    val totalIncome = transactions.filter { it.kind == "income" }.sumOf { it.amount }
-    val totalExpense = transactions.filter { it.kind == "expense" }.sumOf { it.amount }
+    val filteredTx = remember(transactions, monthFilter, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        transactions.filter { tx ->
+            val matchMonth = monthFilter.isBlank() || tx.dateIso.startsWith(monthFilter.trim())
+            val matchQuery = q.isEmpty() || tx.description.lowercase().contains(q) || tx.category.lowercase().contains(q)
+            matchMonth && matchQuery
+        }
+    }
+
+    val totalIncome = filteredTx.filter { it.kind == "income" }.sumOf { it.amount }
+    val totalExpense = filteredTx.filter { it.kind == "expense" }.sumOf { it.amount }
+    val expenseByCategory = remember(filteredTx) {
+        filteredTx.filter { it.kind == "expense" }.groupBy { it.category }.mapValues { (_, list) -> list.sumOf { it.amount } }
+    }
 
     if (pendingDeleteId != null) {
         AlertDialog(
@@ -324,16 +582,12 @@ private fun FinanceTab(viewModel: MyLifeViewModel) {
             title = { Text("Delete transaction?") },
             text = { Text("This removes the manual ledger entry from your device.") },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingDeleteId?.let { viewModel.deleteTransaction(it) }
-                        pendingDeleteId = null
-                    }
-                ) { Text("Delete") }
+                TextButton(onClick = {
+                    pendingDeleteId?.let { viewModel.deleteTransaction(it) }
+                    pendingDeleteId = null
+                }) { Text("Delete") }
             },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteId = null }) { Text("Cancel") }
-            }
+            dismissButton = { TextButton(onClick = { pendingDeleteId = null }) { Text("Cancel") } }
         )
     }
 
@@ -343,9 +597,32 @@ private fun FinanceTab(viewModel: MyLifeViewModel) {
     ) {
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Manual Offline Ledger (${prefs.currency})", style = MaterialTheme.typography.titleSmall)
-                    Text("Income: $totalIncome  •  Expense: $totalExpense  •  Balance: ${totalIncome - totalExpense}", style = MaterialTheme.typography.bodyMedium)
+                    Text("Income: $totalIncome  •  Expense: $totalExpense  •  Net: ${totalIncome - totalExpense}", style = MaterialTheme.typography.bodyMedium)
+                    if (expenseByCategory.isNotEmpty()) {
+                        Text(
+                            "Expenses: " + expenseByCategory.entries.sortedByDescending { it.value }.joinToString(" • ") { "${it.key} ${it.value}" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = monthFilter,
+                            onValueChange = { monthFilter = it },
+                            label = { Text("Month (YYYY-MM)") },
+                            modifier = Modifier.weight(0.75f),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            label = { Text("Search") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                    }
                 }
             }
         }
@@ -353,7 +630,7 @@ private fun FinanceTab(viewModel: MyLifeViewModel) {
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = kind == "expense", onClick = { kind = "expense" }, label = { Text("Expense") })
                         FilterChip(selected = kind == "income", onClick = { kind = "income" }, label = { Text("Income") })
                     }
@@ -370,6 +647,7 @@ private fun FinanceTab(viewModel: MyLifeViewModel) {
                         )
                     }
                     Button(
+                        enabled = description.isNotBlank() && (amount.toDoubleOrNull() ?: 0.0) > 0.0,
                         onClick = {
                             viewModel.addTransaction(kind, category, description, amount.toDoubleOrNull() ?: 0.0)
                             description = ""
@@ -381,10 +659,10 @@ private fun FinanceTab(viewModel: MyLifeViewModel) {
             }
         }
 
-        if (transactions.isEmpty()) {
-            item { Text("No transactions recorded yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (filteredTx.isEmpty()) {
+            item { Text("No matching transactions recorded.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         } else {
-            items(transactions, key = { it.id }) { tx ->
+            items(filteredTx, key = { it.id }) { tx ->
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -403,18 +681,77 @@ private fun FinanceTab(viewModel: MyLifeViewModel) {
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Savings goals", style = MaterialTheme.typography.titleSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(savTitle, { savTitle = it }, label = { Text("Goal title") }, modifier = Modifier.weight(1f), singleLine = true)
+                        OutlinedTextField(
+                            savTarget,
+                            { savTarget = it },
+                            label = { Text("Target") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(0.6f),
+                            singleLine = true
+                        )
+                    }
+                    Button(
+                        enabled = savTitle.isNotBlank() && (savTarget.toDoubleOrNull() ?: 0.0) > 0.0,
+                        onClick = {
+                            viewModel.addSavingsGoal(savTitle, savTarget.toDoubleOrNull() ?: 0.0)
+                            savTitle = ""
+                            savTarget = ""
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Add savings goal") }
+                    savingsGoals.forEach { sg ->
+                        val ratio = (sg.savedAmount / sg.targetAmount.coerceAtLeast(1.0)).toFloat().coerceIn(0f, 1f)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("${sg.title}: ${sg.savedAmount}/${sg.targetAmount} ${prefs.currency}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                OutlinedButton(onClick = { viewModel.updateSavingsGoalSaved(sg, sg.savedAmount + 100.0) }) { Text("+100") }
+                                IconButton(onClick = { viewModel.deleteSavingsGoal(sg.id) }) {
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete savings goal")
+                                }
+                            }
+                            LinearProgressIndicator(progress = { ratio }, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Shopping list", style = MaterialTheme.typography.titleSmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(shoppingLabel, { shoppingLabel = it }, label = { Text("Item") }, modifier = Modifier.weight(1f), singleLine = true)
-                        Button(onClick = {
-                            viewModel.addShoppingItem(shoppingLabel)
-                            shoppingLabel = ""
-                        }) { Text("Add") }
+                        OutlinedTextField(
+                            shoppingEst,
+                            { shoppingEst = it },
+                            label = { Text("Est.") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(0.45f),
+                            singleLine = true
+                        )
+                        Button(
+                            enabled = shoppingLabel.isNotBlank(),
+                            onClick = {
+                                viewModel.addShoppingItem(shoppingLabel, shoppingEst.toDoubleOrNull())
+                                shoppingLabel = ""
+                                shoppingEst = ""
+                            }
+                        ) { Text("Add") }
                     }
                     shopping.forEach { s ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = s.checked, onCheckedChange = { viewModel.toggleShoppingItem(s) })
-                            Text(s.label, modifier = Modifier.weight(1f))
+                            Text(
+                                "${s.label}${s.estimatedCost?.let { " (~$it)" } ?: ""}",
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = { viewModel.deleteShoppingItem(s.id) }) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete item")
+                            }
                         }
                     }
                 }
@@ -423,12 +760,21 @@ private fun FinanceTab(viewModel: MyLifeViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GoalsHabitsTab(viewModel: MyLifeViewModel) {
     val goals by viewModel.lifeGoals.collectAsState()
     val habits by viewModel.habits.collectAsState()
     var goalTitle by remember { mutableStateOf("") }
+    var goalHorizon by remember { mutableStateOf("medium") }
+    var goalCategory by remember { mutableStateOf("Personal") }
     var habitName by remember { mutableStateOf("") }
+    var habitSchedule by remember { mutableStateOf("daily") }
+
+    val last7Days = remember(viewModel.todayIso) {
+        val today = LocalDate.parse(viewModel.todayIso)
+        (6L downTo 0L).map { today.minusDays(it).toString() }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -439,9 +785,20 @@ private fun GoalsHabitsTab(viewModel: MyLifeViewModel) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Life goals", style = MaterialTheme.typography.titleSmall)
                     OutlinedTextField(goalTitle, { goalTitle = it }, label = { Text("Goal title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("short", "medium", "long").forEach { h ->
+                            FilterChip(selected = goalHorizon == h, onClick = { goalHorizon = h }, label = { Text(h.replaceFirstChar { it.uppercase() }) })
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Personal", "Study", "Health", "Finance", "Work").forEach { c ->
+                            FilterChip(selected = goalCategory == c, onClick = { goalCategory = c }, label = { Text(c) })
+                        }
+                    }
                     Button(
+                        enabled = goalTitle.isNotBlank(),
                         onClick = {
-                            viewModel.addLifeGoal(goalTitle, "medium", "Personal")
+                            viewModel.addLifeGoal(goalTitle, goalHorizon, goalCategory)
                             goalTitle = ""
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -451,14 +808,20 @@ private fun GoalsHabitsTab(viewModel: MyLifeViewModel) {
         }
         items(goals, key = { it.id }) { g ->
             Card(modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(g.title, style = MaterialTheme.typography.bodyLarge)
-                        Text("${g.horizon} • ${g.progressPct}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(g.title, style = MaterialTheme.typography.bodyLarge)
+                            Text("${g.horizon} • ${g.category} • ${g.progressPct}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = { viewModel.deleteLifeGoal(g.id) }) {
+                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete")
+                        }
                     }
-                    OutlinedButton(onClick = { viewModel.bumpLifeGoalProgress(g, 10) }) { Text("+10%") }
-                    IconButton(onClick = { viewModel.deleteLifeGoal(g.id) }) {
-                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete")
+                    LinearProgressIndicator(progress = { (g.progressPct / 100f).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { viewModel.bumpLifeGoalProgress(g, -10) }) { Text("-10%") }
+                        OutlinedButton(onClick = { viewModel.bumpLifeGoalProgress(g, 10) }) { Text("+10%") }
                     }
                 }
             }
@@ -469,9 +832,15 @@ private fun GoalsHabitsTab(viewModel: MyLifeViewModel) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Gentle habits (no streak penalties)", style = MaterialTheme.typography.titleSmall)
                     OutlinedTextField(habitName, { habitName = it }, label = { Text("Habit name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("daily", "weekdays", "weekly").forEach { s ->
+                            FilterChip(selected = habitSchedule == s, onClick = { habitSchedule = s }, label = { Text(s.replaceFirstChar { it.uppercase() }) })
+                        }
+                    }
                     Button(
+                        enabled = habitName.isNotBlank(),
                         onClick = {
-                            viewModel.addHabit(habitName)
+                            viewModel.addHabit(habitName, habitSchedule)
                             habitName = ""
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -480,11 +849,20 @@ private fun GoalsHabitsTab(viewModel: MyLifeViewModel) {
             }
         }
         items(habits, key = { it.id }) { h ->
-            val doneToday = h.completedDatesCsv.split(",").any { it.trim() == viewModel.todayIso }
+            val dates = h.completedDatesCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            val doneToday = viewModel.todayIso in dates
+            val last7Checked = last7Days.count { it in dates }
             Card(modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = doneToday, onCheckedChange = { viewModel.toggleHabitToday(h) })
-                    Text(h.name, modifier = Modifier.weight(1f))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(h.name, style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "${h.schedule} • $last7Checked / 7 recent check-ins: " + last7Days.joinToString(" ") { if (it in dates) "●" else "○" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     IconButton(onClick = { viewModel.deleteHabit(h.id) }) {
                         Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete")
                     }
@@ -496,11 +874,27 @@ private fun GoalsHabitsTab(viewModel: MyLifeViewModel) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PrayerJournalTab(viewModel: MyLifeViewModel) {
-    val prayerLogs by viewModel.prayerLogsToday.collectAsState()
-    val journal by viewModel.journalEntries.collectAsState()
-    var title by remember { mutableStateOf("") }
-    var body by remember { mutableStateOf("") }
+private fun IslamicPrayerTab(viewModel: MyLifeViewModel) {
+    val prayerLogsToday by viewModel.prayerLogsToday.collectAsState()
+    val allPrayerLogs by viewModel.allPrayerLogs.collectAsState()
+    val studyNotes by viewModel.studyNotes.collectAsState()
+    val readingItems by viewModel.readingItems.collectAsState()
+
+    val islamicNotes = remember(studyNotes) {
+        studyNotes.filter { it.courseId == MyLifeViewModel.ISLAMIC_STUDIES_COURSE_ID }
+    }
+    val islamicMaterials = remember(readingItems) {
+        readingItems.filter { it.notes == MyLifeViewModel.ISLAMIC_STUDIES_TAG }
+    }
+    val prayerHistoryByDate = remember(allPrayerLogs) {
+        allPrayerLogs.groupBy { it.dateIso }.entries.sortedByDescending { it.key }.take(7)
+    }
+
+    var noteTitle by remember { mutableStateOf("") }
+    var noteContent by remember { mutableStateOf("") }
+    var matTitle by remember { mutableStateOf("") }
+    var matAuthor by remember { mutableStateOf("") }
+    var matPages by remember { mutableStateOf("100") }
 
     val prayers = listOf(
         "fajr" to "05:00",
@@ -518,10 +912,14 @@ private fun PrayerJournalTab(viewModel: MyLifeViewModel) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.prayer_checkins_title), style = MaterialTheme.typography.titleSmall)
-                    Text("Private check-ins only. No scores or automated rulings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "Private check-ins only. No faith scores, rankings, shame-based reminders, or automated religious rulings.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         prayers.forEach { (key, time) ->
-                            val checked = prayerLogs.any { it.prayerKey == key && it.checked }
+                            val checked = prayerLogsToday.any { it.prayerKey == key && it.checked }
                             FilterChip(
                                 selected = checked,
                                 onClick = { viewModel.togglePrayerToday(key, time) },
@@ -533,15 +931,167 @@ private fun PrayerJournalTab(viewModel: MyLifeViewModel) {
             }
         }
 
+        if (prayerHistoryByDate.isNotEmpty()) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Recent prayer history", style = MaterialTheme.typography.titleSmall)
+                        prayerHistoryByDate.forEach { (date, logs) ->
+                            val checkedNames = logs.filter { it.checked }.joinToString(", ") {
+                                it.prayerKey.replaceFirstChar { c -> c.uppercase() }
+                            }.ifBlank { "None checked" }
+                            Text("$date: $checkedNames", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Private Journal", style = MaterialTheme.typography.titleSmall)
-                    OutlinedTextField(title, { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(body, { body = it }, label = { Text("Write privately (stays on device)") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+                    Text("Islamic studies notes (your own notes)", style = MaterialTheme.typography.titleSmall)
+                    OutlinedTextField(noteTitle, { noteTitle = it }, label = { Text("Topic / title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(noteContent, { noteContent = it }, label = { Text("Your notes or study schedule") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                     Button(
+                        enabled = noteTitle.isNotBlank() || noteContent.isNotBlank(),
                         onClick = {
-                            viewModel.addJournalEntry(title, body)
+                            viewModel.addIslamicNote(noteTitle, noteContent)
+                            noteTitle = ""
+                            noteContent = ""
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Save Islamic study note") }
+                }
+            }
+        }
+        items(islamicNotes, key = { it.id }) { n ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(n.title, style = MaterialTheme.typography.titleSmall)
+                        Text(n.content, style = MaterialTheme.typography.bodyMedium)
+                        Text("Updated ${n.updatedAtIso}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { viewModel.deleteStudyNote(n.id) }) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete note")
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Learning materials", style = MaterialTheme.typography.titleSmall)
+                    OutlinedTextField(matTitle, { matTitle = it }, label = { Text("Book / course material title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(matAuthor, { matAuthor = it }, label = { Text("Teacher / author") }, modifier = Modifier.weight(1f), singleLine = true)
+                        OutlinedTextField(
+                            matPages,
+                            { matPages = it },
+                            label = { Text("Pages") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(0.55f),
+                            singleLine = true
+                        )
+                    }
+                    Button(
+                        enabled = matTitle.isNotBlank(),
+                        onClick = {
+                            viewModel.addIslamicReading(matTitle, matAuthor, matPages.toIntOrNull() ?: 1)
+                            matTitle = ""
+                            matAuthor = ""
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Add learning material") }
+                }
+            }
+        }
+        items(islamicMaterials, key = { it.id }) { m ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(m.title, style = MaterialTheme.typography.titleSmall)
+                        Text("${m.currentPage}/${m.totalPages} pages • ${m.status.replace("_", " ")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    OutlinedButton(onClick = { viewModel.updateReadingProgress(m, m.currentPage + 10) }) { Text("+10p") }
+                    IconButton(onClick = { viewModel.deleteReadingItem(m.id) }) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete material")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun JournalTab(viewModel: MyLifeViewModel) {
+    val journal by viewModel.journalEntries.collectAsState()
+    var query by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
+    var body by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf("daily") }
+    var editingEntry by remember { mutableStateOf<JournalEntryEntity?>(null) }
+
+    val filtered = remember(journal, query) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) journal else journal.filter {
+            it.title.lowercase().contains(q) || it.body.lowercase().contains(q) || it.kind.lowercase().contains(q)
+        }
+    }
+
+    editingEntry?.let { target ->
+        var editTitle by remember(target.id) { mutableStateOf(target.title) }
+        var editBody by remember(target.id) { mutableStateOf(target.body) }
+        var editKind by remember(target.id) { mutableStateOf(target.kind) }
+        AlertDialog(
+            onDismissRequest = { editingEntry = null },
+            title = { Text("Edit journal entry") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(editTitle, { editTitle = it }, label = { Text("Title") }, singleLine = true)
+                    OutlinedTextField(editBody, { editBody = it }, label = { Text("Reflection") }, minLines = 3)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("daily", "gratitude", "weekly", "monthly", "note").forEach { k ->
+                            FilterChip(selected = editKind == k, onClick = { editKind = k }, label = { Text(k) })
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = editTitle.isNotBlank() || editBody.isNotBlank(),
+                    onClick = {
+                        viewModel.updateJournalEntry(target.copy(title = editTitle, body = editBody, kind = editKind))
+                        editingEntry = null
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editingEntry = null }) { Text("Cancel") } }
+        )
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Private Journal (stays on device)", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("daily", "gratitude", "weekly", "monthly", "note").forEach { k ->
+                            FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k.replaceFirstChar { it.uppercase() }) })
+                        }
+                    }
+                    OutlinedTextField(title, { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(body, { body = it }, label = { Text("Write privately") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+                    Button(
+                        enabled = title.isNotBlank() || body.isNotBlank(),
+                        onClick = {
+                            viewModel.addJournalEntry(title, body, kind)
                             title = ""
                             body = ""
                         },
@@ -550,17 +1100,28 @@ private fun PrayerJournalTab(viewModel: MyLifeViewModel) {
                 }
             }
         }
-
-        if (journal.isEmpty()) {
-            item { Text("No journal entries saved yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text("Search journal entries") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+        }
+        if (filtered.isEmpty()) {
+            item { Text("No matching journal entries.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         } else {
-            items(journal, key = { it.id }) { j ->
+            items(filtered, key = { it.id }) { j ->
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(j.title, style = MaterialTheme.typography.titleSmall)
                             Text(j.body, style = MaterialTheme.typography.bodyMedium)
                             Text("${j.dateIso} • ${j.kind}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = { editingEntry = j }) {
+                            Icon(Icons.Outlined.Edit, contentDescription = "Edit entry")
                         }
                         IconButton(onClick = { viewModel.deleteJournalEntry(j.id) }) {
                             Icon(Icons.Outlined.DeleteOutline, contentDescription = "Delete")
@@ -763,6 +1324,47 @@ fun SettingsScreen(viewModel: MyLifeViewModel) {
                                 label = { Text(fmt) }
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Dashboard Preferences", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Show Prayer check-ins card", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = prefs.dashboardShowPrayerCard,
+                            onCheckedChange = { viewModel.setDashboardShowPrayerCard(it) }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Show Quick Capture card", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = prefs.dashboardShowQuickCapture,
+                            onCheckedChange = { viewModel.setDashboardShowQuickCapture(it) }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Compact dashboard mode", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = prefs.dashboardCompactMode,
+                            onCheckedChange = { viewModel.setDashboardCompactMode(it) }
+                        )
                     }
                 }
             }

@@ -146,6 +146,9 @@ interface LifeModulesDao {
     @Query("SELECT * FROM tutoring_lessons ORDER BY dateIso DESC")
     fun observeLessons(): Flow<List<TutoringLessonEntity>>
 
+    @Query("SELECT * FROM tutoring_lessons WHERE studentId = :studentId ORDER BY dateIso DESC")
+    fun observeLessonsForStudent(studentId: String): Flow<List<TutoringLessonEntity>>
+
     @Query("SELECT * FROM tutoring_lessons ORDER BY dateIso DESC")
     suspend fun getAllLessons(): List<TutoringLessonEntity>
 
@@ -155,8 +158,23 @@ interface LifeModulesDao {
     @Query("UPDATE tutoring_lessons SET paid = :paid WHERE id = :id")
     suspend fun setLessonPaid(id: String, paid: Boolean)
 
+    @Query("UPDATE tutoring_lessons SET attended = :attended WHERE id = :id")
+    suspend fun setLessonAttended(id: String, attended: Boolean)
+
+    @Query("DELETE FROM tutoring_lessons WHERE studentId = :studentId")
+    suspend fun deleteLessonsForStudent(studentId: String)
+
     @Query("DELETE FROM tutoring_lessons WHERE id = :id")
     suspend fun deleteLessonById(id: String)
+
+    /**
+     * Deletes a student and their associated lessons atomically so no orphan lessons remain.
+     */
+    @androidx.room.Transaction
+    suspend fun deleteStudentAndLessons(studentId: String) {
+        deleteLessonsForStudent(studentId)
+        deleteStudent(studentId)
+    }
 
     // Finance
     @Query("SELECT * FROM finance_transactions ORDER BY dateIso DESC")
@@ -164,6 +182,15 @@ interface LifeModulesDao {
 
     @Query("SELECT * FROM finance_transactions ORDER BY dateIso DESC")
     suspend fun getAllTransactions(): List<FinanceTransactionEntity>
+
+    @Query("SELECT * FROM finance_transactions WHERE description LIKE '%' || :query || '%' OR category LIKE '%' || :query || '%' ORDER BY dateIso DESC")
+    fun searchTransactions(query: String): Flow<List<FinanceTransactionEntity>>
+
+    @Query("SELECT * FROM finance_transactions WHERE kind = :kind ORDER BY dateIso DESC")
+    fun observeTransactionsByKind(kind: String): Flow<List<FinanceTransactionEntity>>
+
+    @Query("SELECT * FROM finance_transactions WHERE dateIso BETWEEN :startIso AND :endIso ORDER BY dateIso DESC")
+    fun observeTransactionsForDateRange(startIso: String, endIso: String): Flow<List<FinanceTransactionEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertTransaction(tx: FinanceTransactionEntity)
@@ -204,12 +231,18 @@ interface LifeModulesDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertShoppingItem(item: ShoppingItemEntity)
 
+    @Query("UPDATE shopping_items SET checked = :checked WHERE id = :id")
+    suspend fun setShoppingItemChecked(id: String, checked: Boolean)
+
     @Query("DELETE FROM shopping_items WHERE id = :id")
     suspend fun deleteShoppingItem(id: String)
 
     // Goals
     @Query("SELECT * FROM life_goals ORDER BY horizon ASC, title ASC")
     fun observeLifeGoals(): Flow<List<LifeGoalEntity>>
+
+    @Query("SELECT * FROM life_goals WHERE horizon = :horizon ORDER BY title ASC")
+    fun observeLifeGoalsByHorizon(horizon: String): Flow<List<LifeGoalEntity>>
 
     @Query("SELECT * FROM life_goals ORDER BY horizon ASC, title ASC")
     suspend fun getAllLifeGoals(): List<LifeGoalEntity>
@@ -240,6 +273,12 @@ interface LifeModulesDao {
     @Query("SELECT * FROM prayer_logs WHERE dateIso = :dateIso ORDER BY scheduledTime ASC")
     fun observePrayerLogsForDate(dateIso: String): Flow<List<PrayerLogEntity>>
 
+    @Query("SELECT * FROM prayer_logs WHERE dateIso BETWEEN :startIso AND :endIso ORDER BY dateIso DESC, scheduledTime ASC")
+    fun observePrayerLogsForDateRange(startIso: String, endIso: String): Flow<List<PrayerLogEntity>>
+
+    @Query("SELECT * FROM prayer_logs ORDER BY dateIso DESC, scheduledTime ASC")
+    fun observeAllPrayerLogs(): Flow<List<PrayerLogEntity>>
+
     @Query("SELECT * FROM prayer_logs ORDER BY dateIso DESC, scheduledTime ASC")
     suspend fun getAllPrayerLogs(): List<PrayerLogEntity>
 
@@ -249,6 +288,12 @@ interface LifeModulesDao {
     // Journal
     @Query("SELECT * FROM journal_entries ORDER BY dateIso DESC")
     fun observeJournalEntries(): Flow<List<JournalEntryEntity>>
+
+    @Query("SELECT * FROM journal_entries WHERE title LIKE '%' || :query || '%' OR body LIKE '%' || :query || '%' ORDER BY dateIso DESC")
+    fun searchJournalEntries(query: String): Flow<List<JournalEntryEntity>>
+
+    @Query("SELECT * FROM journal_entries WHERE kind = :kind ORDER BY dateIso DESC")
+    fun observeJournalByKind(kind: String): Flow<List<JournalEntryEntity>>
 
     @Query("SELECT * FROM journal_entries ORDER BY dateIso DESC")
     suspend fun getAllJournalEntries(): List<JournalEntryEntity>

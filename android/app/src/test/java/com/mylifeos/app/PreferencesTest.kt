@@ -2,8 +2,11 @@ package com.mylifeos.app
 
 import com.mylifeos.app.data.preferences.AppLanguage
 import com.mylifeos.app.data.preferences.AppThemeMode
+import com.mylifeos.app.data.preferences.PreferencesValidation
 import com.mylifeos.app.data.preferences.UserPreferences
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PreferencesTest {
@@ -13,7 +16,12 @@ class PreferencesTest {
         assertEquals(AppThemeMode.SYSTEM, prefs.themeMode)
         assertEquals(AppLanguage.EN, prefs.language)
         assertEquals("BDT", prefs.currency)
+        assertEquals("Saturday", prefs.weekStart)
         assertEquals("12h", prefs.timeFormat)
+        assertTrue(prefs.aiRequireApproval)
+        assertTrue(prefs.dashboardShowPrayerCard)
+        assertTrue(prefs.dashboardShowQuickCapture)
+        assertEquals("", prefs.aiBackendBaseUrl)
     }
 
     @Test
@@ -21,5 +29,17 @@ class PreferencesTest {
         assertEquals("ar", AppLanguage.AR.tag)
         assertEquals("bn", AppLanguage.BN.tag)
         assertEquals("en", AppLanguage.EN.tag)
+    }
+
+    @Test
+    fun backendUrlValidation_allowsHttpsOrBlankOnly() {
+        assertEquals("", PreferencesValidation.normalizeHttpsBackendUrl("   "))
+        assertEquals(
+            "https://example.run.app",
+            PreferencesValidation.normalizeHttpsBackendUrl("https://example.run.app/")
+        )
+        assertNull(PreferencesValidation.normalizeHttpsBackendUrl("http://insecure.example.com"))
+        assertNull(PreferencesValidation.normalizeHttpsBackendUrl("ftp://example.com"))
+        assertNull(PreferencesValidation.normalizeHttpsBackendUrl("https://bad url.com"))
     }
 }
