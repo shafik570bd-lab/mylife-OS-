@@ -400,7 +400,10 @@ class OfflineLocalAssistant {
     // --- Action Draft Parsers ---
 
     private fun parseWaterAction(normalized: String, lang: String): AiActionProposal? {
-        if (!matchesAny(normalized, listOf("log water", "add water", "drink water", "drank", "পানি লগ", "পানি যোগ", "পানি খেয়েছি", "سجل ماء", "اشرب ماء", "أضف ماء"))) {
+        val mentionsWater = matchesAny(normalized, listOf("water", "পানি", "ماء"))
+        val isWaterAction = matchesAny(normalized, listOf("log", "add", "drink", "drank", "লগ", "যোগ", "খেয়েছি", "سجل", "اشرب", "أضف"))
+        val isWaterQuery = matchesAny(normalized, listOf("how much", "show", "total", "summary", "কত", "দেখাও", "সারাংশ", "كم", "أظهر", "ملخص"))
+        if (!mentionsWater || !isWaterAction || isWaterQuery) {
             return null
         }
         val ml = Regex("(\\d{2,4})\\s*(?:ml|মিলি|مل)?").find(normalized)?.groupValues?.getOrNull(1)?.toIntOrNull()
@@ -505,6 +508,9 @@ class OfflineLocalAssistant {
 
     private fun parseStudySessionAction(clean: String, normalized: String, lang: String): AiActionProposal? {
         if (!matchesAny(normalized, listOf("studied", "log study", "study session", "পড়েছি", "স্টাডি সেশন", "পড়াশোনা লগ", "درست", "سجل جلسة دراسة"))) {
+            return null
+        }
+        if (matchesAny(normalized, listOf("show", "summary", "summarize", "how much", "total", "দেখাও", "সারাংশ", "কত", "أظهر", "ملخص", "كم"))) {
             return null
         }
         val mins = extractMinutes(normalized) ?: 25
