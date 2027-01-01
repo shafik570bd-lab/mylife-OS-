@@ -1,8 +1,8 @@
 # MyLife OS — AI Studio Progress Tracker
 
-**Updated:** 2026-12-31  
-**Current Phase:** Phase 7 — Gradle Repair and GitHub Actions APK Pipeline (**READY TO PUSH — NO APK BUILT UNTIL CI RUNS**)  
-**Next Phase:** Push to GitHub (`main`) to trigger **Android Debug APK** workflow and download `MyLifeOS-Android-Debug-APK`
+**Updated:** 2027-01-01  
+**Current Phase:** Phase 8 — Final QA, Bug Fixing and APK Verification (**SOURCE & BACKEND QA COMPLETE — NO APK BUILT UNTIL CI RUNS**)  
+**Next Action:** Push to GitHub (`main`) to run **Android Debug APK** workflow and download `MyLifeOS-Android-Debug-APK`
 
 ## Phase Checklist
 - [x] **Phase 1 — Verified Repository Audit** (read-only audit; created `MYLIFE_OS_COMPLETION_REPORT.md` and `AI_STUDIO_PROGRESS.md`)
@@ -28,7 +28,7 @@
   - Wired `alarmScheduler` into `MyLifeApplication.kt`, `MyLifeViewModel.kt`, `MainActivity.kt` (`onNewIntent` deep-link + `ON_RESUME` status refresh), and `HomeAndPlannerScreens.kt` (contextual notification/exact-alarm permission cards, runtime API 33+ `POST_NOTIFICATIONS` launcher, live per-reminder status badges).
 - [x] **Phase 5 — Hybrid Online and Offline AI Assistant** *(source edits + static XML/brace/guardrail/script checks complete; backend hosting/credentials & JDK/JUnit/device tests pending)*
   - Reused Express + Gemini backend (`server.ts`, `@google/genai` `^2.4.0`, `ai.interactions.create()`, `gemini-helium`, `store: false`): added intents (`planner.addReminder`, `study.saveNote`, `goal.updateProgress`, `app.navigate`), enforced policy invariants (`delete` → `strong_confirm`; `finance`/`journal`/`prayer` → `confirm`), stateless sanitized history (max 4 turns), optional `AI_BACKEND_TOKEN` Bearer auth (`crypto.timingSafeEqual`), `app.set('trust proxy', 1)`, per-IP rate limiting (`30 req/min`), and enriched `/api/health`. Updated `.env.example`.
-  - Built UI-independent Android AI layer (`android/app/src/main/java/com/mylifeos/app/ai/`): `AiAssistantService.kt`, `AiPolicyAndValidator.kt`, `NetworkAvailabilityMonitor.kt`, `OnlineGeminiClient.kt` (HTTPS-only, `8s`/`15s` timeouts, 1 retry on IO/5xx, `/api/health`, zero payload logging), `OfflineLocalAssistant.kt` (EN/BN/AR deterministic parser, digit normalization, Room snapshot search/summaries, nav commands, drafts), `AiActionExecutor.kt` (typed `DELETE` strong-confirm gate, post-write verification), and `HybridAiCoordinator.kt` (automatic switching & history-preserving fallback).
+  - Built UI-independent Android AI layer (`android/app/src/main/java/com/mylifeos/app/ai/`): `AiAssistantService.kt`, `AiPolicyAndValidator.kt`, `NetworkAvailabilityMonitor.kt`, `OnlineGeminiClient.kt` (HTTPS-only, `8s`/`25s` timeouts, 1 retry on non-timeout IO/non-504 5xx, `/api/health`, zero payload logging), `OfflineLocalAssistant.kt` (EN/BN/AR deterministic parser, digit normalization, Room snapshot search/summaries, nav commands, drafts), `AiActionExecutor.kt` (typed `DELETE` strong-confirm gate, post-write verification), and `HybridAiCoordinator.kt` (automatic switching & history-preserving fallback).
   - Wired `MyLifeApplication.kt`, `MyLifeViewModel.kt`, `MainActivity.kt`, `UserPreferencesRepository.kt` (`aiShareContextSummary`, `aiIncludeTaskTitles`), `BackupManager.kt`, `SettingsScreen` (privacy switches + HTTPS backend URL + Test backend), and full `AssistantScreen` (mode banner, quick prompt chips, history, proposal cards, typed `DELETE` confirm, audit log). Room stayed at `version = 5`.
   - Added `HybridAiTest.kt` (6 JUnit 4 unit test cases).
 - [x] **Phase 6 — Security, Biometric Lock and Encrypted Backup** *(source edits + static XML/brace/privacy-guardrail checks complete; JDK/JUnit/real device verification pending)*
@@ -41,7 +41,14 @@
   - Created missing `android/gradle.properties` (`android.useAndroidX=true`, `android.nonTransitiveRClass=true`, UTF-8 JVM settings) and added explicit `lint` report config in `android/app/build.gradle.kts`.
   - Created `.github/workflows/android-build.yml` (zero-secret debug APK CI uploading `MyLifeOS-Android-Debug-APK` + test/lint/schema reports) and optional `.github/workflows/android-release.yml` (GitHub Secrets signed release, manual dispatch).
   - Updated `RELEASE_CHECKLIST.md` with exact artifact download steps and Express Gemini backend HTTPS deployment guide.
+- [x] **Phase 8 — Final QA, Bug Fixing and APK Verification** *(static cross-checks, timeout fixes & live backend verification complete; Android CI & device QA pending)*
+  - Fixed `server.ts` hanging upstream AI sockets by wrapping `ai.interactions.create(...)` in a `20s` `withTimeout` guard, skipping retry on timeout, and returning clean `HTTP 504` (verified live at `20.011s`).
+  - Fixed `OnlineGeminiClient.kt` timeout failover (`readTimeoutMs = 25_000`, skip retries on `SocketTimeoutException` and `HTTP 504`).
+  - Verified deep static checks (`0` errors): `45/45` `.kt` brace/paren parity (`35` main, `8` unitTest / `49` `@Test`, `2` androidTest / `5` `@Test`), `10/10` XML files, `43/43/43` EN/BN/AR string keys, `29/29` Room entities & `26` migration tables, `0` missing ViewModel/Icon/`FlowRow` `@OptIn` refs, `100%` AI context schema match, `0` secrets/`TODO`s/empty clicks, and official Gradle `8.9` wrapper SHA-256.
+  - Verified `compile_applet`, `lint_applet` (`tsc --noEmit`), and live `http://127.0.0.1:3000` `/api/health` (`200`), empty body validation (`400`), oversized prompt (`400`), initial Gemini calls (`200`), and timeout guard (`504` at `20.011s`).
+  - Published the 11-item Phase 8 honest QA report in `MYLIFE_OS_COMPLETION_REPORT.md`.
 
-## Files Blocked / Pending First GitHub Actions Run
-- `android/app/schemas/*.json` — will be exported by KSP on the first GitHub Actions / Android Studio build and uploaded as the `MyLifeOS-Room-Schemas` artifact.
-- `MyLifeOS-Android-Debug-APK` — does **not** exist until GitHub Actions runs successfully after pushing to `main`.
+## Files / Verification Pending External GitHub Actions & Device QA
+- `android/app/schemas/*.json` — exported by KSP on the first GitHub Actions / Android Studio build (`MyLifeOS-Room-Schemas` artifact).
+- `MyLifeOS-Android-Debug-APK` — **NOT BUILT YET**; exists only after pushing to `main` and a green GitHub Actions run.
+- Android unit tests (`49`), instrumented tests (`5`), Android Lint, and real-device persistence/reminder/AI/backup/biometric/RTL QA require JDK 17 / Android SDK / device.

@@ -185,9 +185,42 @@ function parseAiOutput(rawText: string): AssistResponseShape {
   };
 }
 
+class UpstreamTimeoutError extends Error {
+  constructor(message = 'Upstream AI request timed out.') {
+    super(message);
+    this.name = 'UpstreamTimeoutError';
+  }
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new UpstreamTimeoutError()), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 function mapUpstreamError(err: unknown): { status: number; message: string } {
+  if (err instanceof UpstreamTimeoutError) {
+    return {
+      status: 504,
+      message: 'AI service timed out. Please try again or continue in offline mode.',
+    };
+  }
   const raw = err instanceof Error ? err.message : String(err);
   const lower = raw.toLowerCase();
+  if (lower.includes('timed out') || lower.includes('timeout')) {
+    return {
+      status: 504,
+      message: 'AI service timed out. Please try again or continue in offline mode.',
+    };
+  }
   if (lower.includes('429') || lower.includes('resource_exhausted') || lower.includes('quota')) {
     return {
       status: 429,
@@ -321,21 +354,27 @@ async function startServer() {
       let lastErr: unknown;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          interaction = await ai.interactions.create({
-            model: 'gemini-helium',
-            input: userInput,
-            system_instruction: SYSTEM_INSTRUCTION,
-            store: false,
-            response_format: {
-              type: 'text',
-              mime_type: 'application/json',
-              schema: RESPONSE_SCHEMA,
-            },
-          });
+          interaction = await withTimeout(
+            ai.interactions.create({
+              model: 'gemini-helium',
+              input: userInput,
+              system_instruction: SYSTEM_INSTRUCTION,
+              store: false,
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json',
+                schema: RESPONSE_SCHEMA,
+              },
+            }),
+            20_000,
+          );
           lastErr = undefined;
           break;
         } catch (err) {
           lastErr = err;
+          if (err instanceof UpstreamTimeoutError) {
+            break;
+          }
           if (attempt === 0) {
             await new Promise((r) => setTimeout(r, 450));
           }

@@ -8,6 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 
 /**
@@ -23,7 +24,7 @@ class OnlineGeminiClient(
     private val baseUrlProvider: () -> String,
     private val bearerTokenProvider: () -> String? = { null },
     private val connectTimeoutMs: Int = 8_000,
-    private val readTimeoutMs: Int = 15_000
+    private val readTimeoutMs: Int = 25_000
 ) : AiAssistantProvider {
 
     suspend fun checkHealth(): BackendHealthStatus = withContext(Dispatchers.IO) {
@@ -132,8 +133,9 @@ class OnlineGeminiClient(
             }
             val ex = outcome.exceptionOrNull() as? Exception
             lastError = ex
-            // Only retry transient IO/5xx errors once.
-            val retryable = ex is IOException || (ex is HttpBackendException && ex.statusCode >= 500)
+            // Retry fast transient I/O or 5xx errors once; avoid double-waiting on slow timeouts (504 / SocketTimeoutException).
+            val retryable = (ex is IOException && ex !is SocketTimeoutException) ||
+                (ex is HttpBackendException && ex.statusCode >= 500 && ex.statusCode != 504)
             if (!retryable || attempt == 1) break
             delay(500L)
         }

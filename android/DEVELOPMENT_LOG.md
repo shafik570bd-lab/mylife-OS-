@@ -40,6 +40,17 @@
 
 ---
 
+## Execution Phase 8 — Final QA, Bug Fixing and APK Verification (2027-01-01)
+
+- **Bugs Found & Fixed:**
+  - **`server.ts` Upstream Timeout Guard:** `ai.interactions.create(...)` had no per-call timeout and retried unconditionally on error, causing hung requests (`25s–45s` timeouts observed on live follow-up calls). Added `UpstreamTimeoutError` and `withTimeout(..., 20_000)` (`Promise.race` + `clearTimeout`), skipped retry on timeout, and mapped timeouts to **`HTTP 504`** (`"AI service timed out. Please try again or continue in offline mode."`). Verified live: returned clean `HTTP 504` at **`20.011s`**.
+  - **`OnlineGeminiClient.kt` Timeout Failover:** Raised `readTimeoutMs` from `15_000` → **`25_000`** (above server timeout), skipped retrying `SocketTimeoutException`, and excluded **`HTTP 504`** from retryable 5xx codes so Android falls back to the Offline Local Assistant promptly without double-waiting.
+- **Deep Static QA Checks Passed (`0` errors):** `45/45` Kotlin files (`35` main, `8` unitTest / `49` `@Test`, `2` androidTest / `5` `@Test`) brace/paren parity, `10/10` XML files, `43/43/43` EN/BN/AR `strings.xml` keys, `0` missing Icons / ViewModel members / `FlowRow` `@OptIn`s / duplicates, `29/29` Room `v5` entities & `26` migration `CREATE TABLE` checks, `BackupManager` allowlist match, `100%` `OnlineGeminiClient.kt` ↔ `server.ts` context key match, zero `TODO`/`FIXME`/empty `onClick`/secrets, and verified Gradle `8.9` wrapper SHA-256 + `android/gradle.properties`.
+- **Executed Build & Live Backend Checks:** `compile_applet` (PASS), `lint_applet` / `tsc --noEmit` (PASS), `GET /api/health` (`HTTP 200`, `0.012s`, `aiConfigured: true`, `authRequired: false`, `model: "gemini-helium"`), `POST /api/ai/assist` `{}` (`HTTP 400`, `0.016s`), oversized prompt (`HTTP 400`, pre-restart), 3 live Gemini calls (`HTTP 200`, pre-restart: `assistant.answer`, `data.deleteRecords`/`strong_confirm`, `finance.addTransaction`/`confirm`), and timeout guard test (`HTTP 504`, `20.011s`, post-restart).
+- **Not Executed / Not Built (Honest Status):** No JDK/Gradle/Kotlin compiler/Android SDK/emulator/`adb`/`gh`/`.git` exist in this container. Native Android compilation, KSP Room schema JSON export, `49` unit tests, `5` instrumented tests, Android Lint, debug APK build (`MyLifeOS-Android-Debug-APK`), GitHub Actions run, and real-device QA remain **pending push to GitHub (`main`)**.
+
+---
+
 ## Execution Phase 7 — Gradle Repair and GitHub Actions APK Pipeline (2027-01-01)
 
 - **Official Gradle 8.9 Wrapper Created & Verified:**
