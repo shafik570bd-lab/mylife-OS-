@@ -180,6 +180,7 @@ object ReminderTriggerCalculator {
                 taskId = task.id,
                 status = ReminderDeliveryStatus.SCHEDULED_APPROXIMATE,
                 shouldSchedule = true,
+                triggerEpochMs = triggerMs,
                 useExact = false,
                 notificationId = notifId,
                 explanation = "Scheduled as a battery-friendly approximate reminder."

@@ -391,7 +391,7 @@ class OfflineLocalAssistant {
         val reply = localized(
             lang,
             en = "I'm currently in Offline Local mode (no remote Gemini connection). I can read your local Room data ($openTasks open tasks, $waterToday ml water today) and draft validated actions.\nTry: \"Show my tasks for today\", \"Find my unfinished assignments\", \"Summarize my study sessions this week\", \"Show my expenses this month\", \"Log 250 ml water\", or \"Open Planner\".",
-            bn = "আমি বর্তমানে অফলাইন লোকাল মোডে আছি (রিমোট Gemini সংযুক্ত নয়)। আপনার লোকাল ডেটা ($openTasksটি অসমাপ্ত কাজ, আজ $waterToday মিলি পানি) থেকে তথ্য দিতে এবং কাজের খসড়া তৈরি করতে পারি।\nচেষ্টা করুন: \"আজকের কাজ দেখাও\", \"এই মাসের খরচ দেখাও\", \"২৫০ মিলি পানি লগ করো\", বা \"Planner খোলো\"।",
+            bn = "আমি বর্তমানে অফলাইন লোকাল মোডে আছি (রিমোট Gemini সংযুক্ত নয়)। আপনার লোকাল ডেটা (${openTasks}টি অসমাপ্ত কাজ, আজ $waterToday মিলি পানি) থেকে তথ্য দিতে এবং কাজের খসড়া তৈরি করতে পারি।\nচেষ্টা করুন: \"আজকের কাজ দেখাও\", \"এই মাসের খরচ দেখাও\", \"২৫০ মিলি পানি লগ করো\", বা \"Planner খোলো\"।",
             ar = "أنا أعمل حاليًا في الوضع المحلي دون إنترنت (غير متصل بـ Gemini). يمكنني قراءة بياناتك المحلية ($openTasks مهام مفتوحة، $waterToday مل ماء اليوم) واقتراح إجراءات.\nجرّب: \"أظهر مهامي اليوم\"، \"ملخص الدراسة هذا الأسبوع\"، \"سجل 250 مل ماء\"، أو \"افتح المخطط\"."
         )
         return answerProposal(reply)

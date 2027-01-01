@@ -52,7 +52,7 @@ class NetworkAvailabilityMonitor(context: Context) {
 
     fun stop() {
         if (!registered || connectivityManager == null) return
-        runCatching { connectivityManager.unregisterNetworkCallback(callback) }
+        runCatching { connectivityManager?.unregisterNetworkCallback(callback) }
         registered = false
     }
 
