@@ -321,7 +321,7 @@ class HybridAiTest {
         val fakeCoordinator = HybridAiCoordinator(
             onlineProvider = object : AiAssistantProvider {
                 override suspend fun proposeAction(p: String, l: String, c: CompactLifeContext?, h: List<AiHistoryTurn>) =
-                    Result.failure(IOException("offline"))
+                    Result.failure<AiActionProposal>(IOException("offline"))
             },
             offlineAssistant = offline,
             actionExecutor = failExec,
