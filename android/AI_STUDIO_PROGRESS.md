@@ -1,8 +1,8 @@
 # MyLife OS — AI Studio Progress Tracker
 
 **Updated:** 2026-12-31  
-**Current Phase:** Phase 4 — Real Reminder and Notification Delivery (**SOURCE COMPLETE; PENDING GRADLE/DEVICE VERIFICATION**)  
-**Next Phase:** Phase 5 — Awaiting User Instruction (recommended: Hybrid AI Offline/Online Engine, Encrypted Backup & Biometric App Lock, GitHub Actions Debug APK CI)
+**Current Phase:** Phase 7 — Gradle Repair and GitHub Actions APK Pipeline (**READY TO PUSH — NO APK BUILT UNTIL CI RUNS**)  
+**Next Phase:** Push to GitHub (`main`) to trigger **Android Debug APK** workflow and download `MyLifeOS-Android-Debug-APK`
 
 ## Phase Checklist
 - [x] **Phase 1 — Verified Repository Audit** (read-only audit; created `MYLIFE_OS_COMPLETION_REPORT.md` and `AI_STUDIO_PROGRESS.md`)
@@ -26,9 +26,22 @@
   - Created `ReminderReceiver.kt` (`exported="false"`, `goAsync()`, fresh Room verification, recurring re-arm) and rewrote `ReminderNotificationHelper.kt` (`IMPORTANCE_HIGH` channel, `BigTextStyle`, notification tap deep-link to `"planner"`, safe `SecurityException` handling).
   - Expanded `BootReceiver.kt` (`BOOT_COMPLETED`, `TIMEZONE_CHANGED`, `TIME_SET`, `MY_PACKAGE_REPLACED`, `SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`), updated `AndroidManifest.xml`, and expanded `PlannerTaskDao` (`getById`, widened `getActiveReminders`) with zero schema drift (`version = 5`).
   - Wired `alarmScheduler` into `MyLifeApplication.kt`, `MyLifeViewModel.kt`, `MainActivity.kt` (`onNewIntent` deep-link + `ON_RESUME` status refresh), and `HomeAndPlannerScreens.kt` (contextual notification/exact-alarm permission cards, runtime API 33+ `POST_NOTIFICATIONS` launcher, live per-reminder status badges).
-- [ ] **Phase 5 — Next phase (awaiting instruction)**
+- [x] **Phase 5 — Hybrid Online and Offline AI Assistant** *(source edits + static XML/brace/guardrail/script checks complete; backend hosting/credentials & JDK/JUnit/device tests pending)*
+  - Reused Express + Gemini backend (`server.ts`, `@google/genai` `^2.4.0`, `ai.interactions.create()`, `gemini-helium`, `store: false`): added intents (`planner.addReminder`, `study.saveNote`, `goal.updateProgress`, `app.navigate`), enforced policy invariants (`delete` → `strong_confirm`; `finance`/`journal`/`prayer` → `confirm`), stateless sanitized history (max 4 turns), optional `AI_BACKEND_TOKEN` Bearer auth (`crypto.timingSafeEqual`), `app.set('trust proxy', 1)`, per-IP rate limiting (`30 req/min`), and enriched `/api/health`. Updated `.env.example`.
+  - Built UI-independent Android AI layer (`android/app/src/main/java/com/mylifeos/app/ai/`): `AiAssistantService.kt`, `AiPolicyAndValidator.kt`, `NetworkAvailabilityMonitor.kt`, `OnlineGeminiClient.kt` (HTTPS-only, `8s`/`15s` timeouts, 1 retry on IO/5xx, `/api/health`, zero payload logging), `OfflineLocalAssistant.kt` (EN/BN/AR deterministic parser, digit normalization, Room snapshot search/summaries, nav commands, drafts), `AiActionExecutor.kt` (typed `DELETE` strong-confirm gate, post-write verification), and `HybridAiCoordinator.kt` (automatic switching & history-preserving fallback).
+  - Wired `MyLifeApplication.kt`, `MyLifeViewModel.kt`, `MainActivity.kt`, `UserPreferencesRepository.kt` (`aiShareContextSummary`, `aiIncludeTaskTitles`), `BackupManager.kt`, `SettingsScreen` (privacy switches + HTTPS backend URL + Test backend), and full `AssistantScreen` (mode banner, quick prompt chips, history, proposal cards, typed `DELETE` confirm, audit log). Room stayed at `version = 5`.
+  - Added `HybridAiTest.kt` (6 JUnit 4 unit test cases).
+- [x] **Phase 6 — Security, Biometric Lock and Encrypted Backup** *(source edits + static XML/brace/privacy-guardrail checks complete; JDK/JUnit/real device verification pending)*
+  - Upgraded `BackupCrypto.kt` (`mylife-os-encrypted-v2`, AES-256-GCM, PBKDF2-HMAC-SHA256 210k iterations, header AAD binding, typed errors, buffer zeroing, v1 read compatibility), `BackupValidator.kt` (downgrade rejection + encryption metadata), and `BackupManager.kt` (mandatory encrypted SAF export, `NeedsPassphrase` import flow, explicit legacy plaintext warning, atomic `withTransaction` restore).
+  - Added `androidx.biometric:biometric:1.1.0`, `USE_BIOMETRIC`, R8 keep rule, `FragmentActivity` base in `MainActivity.kt`, real `AndroidBiometricAppLockController` (`BiometricPrompt`), pure-Kotlin `BiometricLockPolicy`, process-scoped `AppLockSessionGuard`, cold-launch DataStore lock gate, `FLAG_SECURE`, and `appLockOnBackground` / `appLockTimeoutSeconds` prefs.
+  - Updated `SettingsScreen` with passphrase export/decrypt dialogs, legacy restore warning, and biometric-verified App Lock enable/disable controls. Hardened `.gitignore` (`*.enc.json`, `*.mylife*`).
+  - Expanded `BackupCryptoTest.kt`, `BackupValidatorTest.kt`, `PreferencesTest.kt`, and added `AppLockPolicyAndSecurityTest.kt`. Updated `RELEASE_CHECKLIST.md`.
+- [x] **Phase 7 — Gradle Repair and GitHub Actions APK Pipeline** *(wrapper verified, CI workflows & docs complete; pending first GitHub Actions run)*
+  - Downloaded and SHA-256-verified official Gradle `8.9` wrapper (`android/gradlew`, `android/gradlew.bat`, `android/gradle/wrapper/gradle-wrapper.jar`) and pinned `distributionSha256Sum` in `gradle-wrapper.properties`.
+  - Created missing `android/gradle.properties` (`android.useAndroidX=true`, `android.nonTransitiveRClass=true`, UTF-8 JVM settings) and added explicit `lint` report config in `android/app/build.gradle.kts`.
+  - Created `.github/workflows/android-build.yml` (zero-secret debug APK CI uploading `MyLifeOS-Android-Debug-APK` + test/lint/schema reports) and optional `.github/workflows/android-release.yml` (GitHub Secrets signed release, manual dispatch).
+  - Updated `RELEASE_CHECKLIST.md` with exact artifact download steps and Express Gemini backend HTTPS deployment guide.
 
-## Files Blocked / Pending External Toolchain
-- `android/app/schemas/*.json` — must be exported by KSP inside Android Studio / GitHub Actions (never hand-fabricated).
-- `android/gradlew`, `android/gradlew.bat`, `android/gradle/wrapper/gradle-wrapper.jar` — must be generated by Gradle / Android Studio or bootstrapped inside GitHub Actions CI.
-- `.github/workflows/android-debug-apk.yml` — ready to add in the next phase to build and upload the downloadable debug APK artifact.
+## Files Blocked / Pending First GitHub Actions Run
+- `android/app/schemas/*.json` — will be exported by KSP on the first GitHub Actions / Android Studio build and uploaded as the `MyLifeOS-Room-Schemas` artifact.
+- `MyLifeOS-Android-Debug-APK` — does **not** exist until GitHub Actions runs successfully after pushing to `main`.

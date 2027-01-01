@@ -40,6 +40,56 @@
 
 ---
 
+## Execution Phase 7 — Gradle Repair and GitHub Actions APK Pipeline (2027-01-01)
+
+- **Official Gradle 8.9 Wrapper Created & Verified:**
+  - Downloaded official `android/gradlew` (`chmod +x`, LF line endings, `sh -n` passed), `android/gradlew.bat`, and `android/gradle/wrapper/gradle-wrapper.jar` (`43,504` bytes, `unzip -t` clean) from Gradle `v8.9.0`.
+  - Confirmed **exact SHA-256 match** of `gradle-wrapper.jar` against `https://services.gradle.org/distributions/gradle-8.9-wrapper.jar.sha256` (`498495120a03b9a6ab5d155f5de3c8f0d986a449153702fb80fc80e134484f17`).
+  - Pinned `distributionSha256Sum=d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab` in `android/gradle/wrapper/gradle-wrapper.properties`.
+- **Missing Build Configuration Fixed:**
+  - Created missing **`android/gradle.properties`** (`android.useAndroidX=true`, `android.nonTransitiveRClass=true`, `org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8`, `org.gradle.parallel=true`, `org.gradle.caching=true`, `kotlin.code.style=official`) — critical fix preventing AndroidX/Compose build failure.
+  - Added explicit `lint { htmlReport = true; xmlReport = true; checkReleaseBuilds = false; abortOnError = true; warningsAsErrors = false }` block in `android/app/build.gradle.kts`.
+  - Audited compatibility matrix (preserved existing compatible versions without unnecessary upgrades): Gradle `8.9`, JDK `17`, AGP `8.7.3`, Kotlin `2.0.21`, KSP `2.0.21-1.0.27`, Compose BOM `2024.12.01`, Room `2.6.1`, Biometric `1.1.0`, `compileSdk`/`targetSdk = 35`, `minSdk = 26`.
+  - Audited EN/BN/AR `strings.xml` parity (`43/43/43` keys, `0` missing/extra), all `R.string.*` & manifest references, adaptive icon drawables, Kotlin package lines, and confirmed zero `android.*` imports in JVM unit tests.
+- **GitHub Actions Workflows Created:**
+  - **`.github/workflows/android-build.yml`** (Debug APK — zero release secrets required): triggers on `push` to `main`, `pull_request` to `main`, and `workflow_dispatch`; least-privilege `contents: read`; uses `actions/checkout@v4`, `gradle/actions/wrapper-validation@v4`, `actions/setup-java@v4` (Temurin JDK 17), `android-actions/setup-android@v3` (`platforms;android-35`, `build-tools;35.0.0`), `gradle/actions/setup-gradle@v4`; runs `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`; uploads exact named artifact **`MyLifeOS-Android-Debug-APK`** (`android/app/build/outputs/apk/debug/app-debug.apk`), plus separate artifacts for unit test reports, Android Lint reports, and exported Room schema JSONs.
+  - **`.github/workflows/android-release.yml`** (Optional Signed Release APK): `workflow_dispatch` only; reads `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` strictly from GitHub Secrets; writes temporary keystore outside workspace (`$RUNNER_TEMP`) with `umask 077`, never prints secrets, and deletes temporary signing files in `if: always()`.
+- **Backend Configuration Documented:** Documented `GEMINI_API_KEY` (required), `AI_BACKEND_TOKEN` (optional), HTTPS requirement, Node/`tsx` start command, and Android Settings URL setup in `android/RELEASE_CHECKLIST.md`. Online AI remains **not live** until deployed with credentials.
+- **Honest Build Status:** No JDK/Gradle/Android SDK exists in this container, and no GitHub Actions run has executed yet. **No APK artifact exists until you push to GitHub and the workflow completes successfully.**
+
+---
+
+## Execution Phase 6 — Security, Biometric Lock and Encrypted Backup (2027-01-01)
+
+- **Encrypted Backup v2 (`BackupCrypto.kt`, `BackupValidator.kt`, `BackupManager.kt`):**
+  - Upgraded `BackupCrypto` to **AES-256-GCM + PBKDF2-HMAC-SHA256 (210,000 iterations)**, random 16-byte salt & 12-byte IV, **GCM AAD header binding** (`mylife-os-encrypted-v2`), typed errors (`BackupCryptoException`), 5 MB size checks, `CharArray` & plaintext buffer zeroing in `finally`, and backward-compatible decryption for `mylife-os-encrypted-v1`.
+  - Updated `BackupValidator` to track encryption metadata and reject plaintext archives claiming `"encrypted": true` (prevents silent downgrade / stripped envelopes).
+  - Replaced plaintext SAF export in `BackupManager` and `SettingsScreen` with mandatory passphrase-protected encrypted export (`mylife-os-backup-YYYY-MM-DD.enc.json`, min 8 chars + confirm dialog). Zero silent plaintext downgrade.
+  - Updated SAF import with `BackupInspectionResult` (`NeedsPassphrase`, `ReadyForRestore`, `Invalid`), wrong-passphrase/tamper detection, schema v5 & record-count summary dialog, **explicit legacy unencrypted warning** for old plaintext backups, and atomic Room `withTransaction` restore (never overwrites before decryption + validation + explicit confirmation).
+- **Real AndroidX Biometric App Lock (`libs.versions.toml`, `app/build.gradle.kts`, `AndroidManifest.xml`, `proguard-rules.pro`, `AppLockManager.kt`, `MyLifeApplication.kt`, `MainActivity.kt`, `UserPreferencesRepository.kt`, `LifeAndSettingsScreens.kt`):**
+  - Added `androidx.biometric:biometric:1.1.0`, `USE_BIOMETRIC` permission, R8 keep rule, and migrated `MainActivity` to `FragmentActivity`.
+  - Built pure-Kotlin JVM-testable `BiometricLockPolicy` (API 30+ `BIOMETRIC_STRONG | DEVICE_CREDENTIAL`; API 26–29 `BIOMETRIC_WEAK | DEVICE_CREDENTIAL` avoiding AndroidX 1.1.0 crash), availability mapping, error sanitization, and `AppLockSessionGuard` (process-scoped on `MyLifeApplication` so rotation keeps unlocked state while backgrounding relocks per preference; brief SAF picker grace window).
+  - Added `AndroidBiometricAppLockController` using real `BiometricManager` + `BiometricPrompt` (zero stored biometric credentials, zero fake unlock screens).
+  - Wired `MyLifeLockGateScreen` (cold-launch DataStore wait prevents flashing records before checking lock state), `WindowManager.LayoutParams.FLAG_SECURE` when App Lock is enabled (protects Recents switcher), and full Settings controls (enable/disable require OS auth; `appLockOnBackground`, `appLockTimeoutSeconds`: Immediate / 30s / 5 min; Lock now).
+  - Note: Restoring a backup intentionally does **not** force-enable `appLockEnabled` so devices without screen lock configured are never locked out.
+- **Privacy Safeguards Verified (Source Inspection):** `android:allowBackup="false"` retained; `.gitignore` updated with `*.enc.json` and `*.mylife*`; zero API keys, keystores, or `.db`/backup files in repo; zero `Log.` calls in `backup/` or `security/`; zero leftover plaintext export calls.
+- **Tests Added / Expanded:** Expanded `BackupCryptoTest.kt` (8 tests), `BackupValidatorTest.kt` (10 tests), `PreferencesTest.kt`, and created `AppLockPolicyAndSecurityTest.kt` (7 tests covering authenticator rules, availability, error sanitization, rotation vs background timeout, SAF grace, restore cancellation, and atomic rollback contract).
+- **Checks Executed:** Python XML parse (`10/10` files, `0` errors), Kotlin brace/paren parity (`43/43` `.kt` files, `0` errors), privacy/security guardrail scan (`0` real issues; only explanatory comment mentioning `setNegativeButtonText` and `fallbackToDestructiveMigration()`), and web/backend build & lint check.
+- **Not Executed / Untested:** JDK/Gradle compilation, JUnit test execution, R8 release shrinking, and real Android device verification of `BiometricPrompt`, `FLAG_SECURE`, and SAF encrypted backup round-trip remain **untested** (no JDK/Android SDK/device in this container).
+
+---
+
+## Execution Phase 5 — Hybrid Online and Offline AI Assistant (2026-12-31)
+
+- **Backend Reuse & Hardening (`server.ts`, `.env.example`):** Confirmed `@google/genai` `^2.4.0` using `ai.interactions.create()` (`model: 'gemini-helium'`, `store: false`, JSON schema). Added `planner.addReminder`, `study.saveNote`, `goal.updateProgress`, and `app.navigate` intents; enforced server-side policy invariants (`data.deleteRecords` → `strong_confirm`; `finance.addTransaction`, `journal.addEntry`, `prayer.markCheckIn` → at least `confirm`); added stateless sanitized history (max 4 turns), optional `AI_BACKEND_TOKEN` Bearer auth (`crypto.timingSafeEqual`), `app.set('trust proxy', 1)`, per-IP rate limiting (`30 req/min`), and enriched `/api/health`.
+- **Android Hybrid AI Architecture (`android/app/src/main/java/com/mylifeos/app/ai/`):** Added `AiAssistantService.kt` (contracts, 15 intents, conversation models), `AiPolicyAndValidator.kt` (policy enforcement, validation, strict `org.json` parser), `NetworkAvailabilityMonitor.kt` (`ConnectivityManager.NetworkCallback`), `OnlineGeminiClient.kt` (HTTPS-only `HttpURLConnection`, `8s`/`15s` timeouts, 1 retry on transient IO/5xx, `/api/health`, zero payload/secret logging), `OfflineLocalAssistant.kt` (EN/BN/AR parser, Bengali/Arabic-Indic digit normalization, Room snapshot search & summaries, nav commands, validated drafts), `AiActionExecutor.kt` (confirmation gates, typed `DELETE` safety block, post-write read-back verification), and `HybridAiCoordinator.kt` (automatic online/offline switching, fallback preserving drafts/history, audit logging).
+- **Wiring, Privacy & UI (`MyLifeApplication.kt`, `MyLifeViewModel.kt`, `MainActivity.kt`, `UserPreferencesRepository.kt`, `BackupManager.kt`, `StudyAndAssistantScreens.kt`, `LifeAndSettingsScreens.kt`):** Added `aiShareContextSummary` & `aiIncludeTaskTitles` DataStore prefs (synced in Backup/Restore + Settings UI), HTTPS backend URL configuration + Test backend action, and full Compose `AssistantScreen` with mode banner, EN/BN/AR quick chips, history, fallback notes, proposal confirmation cards, typed `DELETE` strong-confirm input, execution feedback, and audit log. **Room stayed at `version = 5` (zero schema drift).**
+- **Tests (`HybridAiTest.kt`):** 6 JUnit 4 unit test cases covering offline EN/BN/AR classification & local search, JSON parsing & policy override, online failure fallback & recovery switching, finance/delete confirmation enforcement, repository execution, and DB failure handling.
+- **Checks Executed:** Fixed accidental mixed-script typo in `OfflineLocalAssistant.kt` (`"ملاحظات"`). Python XML parse (`10/10` files, `0` errors), Kotlin brace/paren parity (`42/42` `.kt` files, `0` errors), guardrail scan (zero hardcoded keys, zero `FLAG_MUTABLE`, zero destructive migration calls, zero cleartext `http://` in `ai/`), and web/backend `compile_applet` + `lint_applet` executed.
+- **Not Executed / Blocked:** End-to-end online Gemini testing requires a deployed HTTPS backend URL with `GEMINI_API_KEY` (and optional `AI_BACKEND_TOKEN`); JDK/Gradle compile, KSP schema export, JUnit execution, and device testing require JDK/Android SDK.
+
+---
+
 ## Execution Phase 4 — Real Reminder and Notification Delivery (2026-12-31)
 
 - **Trigger Calculation & Policy (`ReminderTriggerCalculator.kt`):** Pure-Kotlin engine with `ReminderDeliveryStatus` (`Scheduled exactly`, `Scheduled approximately`, `Waiting for permission`, `Failed to schedule`, `Past due — not scheduled`, `Not scheduled`), DST-safe `ZonedDateTime` trigger calculation (`none`/`daily`/`weekly`/`monthly`), deterministic positive SHA-256 IDs, reconciliation helper, and notification body formatter. Fixed missing `triggerEpochMs` argument in the approximate fallback branch.

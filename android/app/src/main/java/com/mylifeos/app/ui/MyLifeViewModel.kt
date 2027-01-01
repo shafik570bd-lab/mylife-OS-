@@ -7,8 +7,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.mylifeos.app.MyLifeApplication
+import com.mylifeos.app.ai.AiConversationMessage
+import com.mylifeos.app.ai.AiMode
+import com.mylifeos.app.ai.CompactLifeContext
+import com.mylifeos.app.ai.HybridAiCoordinator
+import com.mylifeos.app.ai.LocalDataSnapshot
+import com.mylifeos.app.ai.NetworkAvailabilityMonitor
+import com.mylifeos.app.ai.OnlineGeminiClient
+import com.mylifeos.app.data.backup.BackupInspectionResult
 import com.mylifeos.app.data.backup.BackupManager
-import com.mylifeos.app.data.backup.BackupValidationResult
 import com.mylifeos.app.data.backup.ValidatedBackupArchive
 import com.mylifeos.app.data.local.AcademicItemEntity
 import com.mylifeos.app.data.local.AiActionLogEntity
@@ -66,7 +73,15 @@ import java.util.UUID
 sealed class BackupUiState {
     data object Idle : BackupUiState()
     data class Message(val text: String, val isError: Boolean = false) : BackupUiState()
-    data class PendingRestore(val archive: ValidatedBackupArchive) : BackupUiState()
+    data class NeedsPassphrase(
+        val envelopeJson: String,
+        val format: String,
+        val errorMessage: String? = null
+    ) : BackupUiState()
+    data class PendingRestore(
+        val archive: ValidatedBackupArchive,
+        val isLegacyPlaintext: Boolean = false
+    ) : BackupUiState()
 }
 
 class MyLifeViewModel(
@@ -77,7 +92,10 @@ class MyLifeViewModel(
     private val studyRepository: StudyRepository,
     private val lifeModulesRepository: LifeModulesRepository,
     private val backupManager: BackupManager,
-    private val alarmScheduler: PlannerAlarmScheduler
+    private val alarmScheduler: PlannerAlarmScheduler,
+    private val networkMonitor: NetworkAvailabilityMonitor,
+    private val onlineGeminiClient: OnlineGeminiClient,
+    private val hybridAiCoordinator: HybridAiCoordinator
 ) : ViewModel() {
 
     val todayIso: String = LocalDate.now().toString()
@@ -196,6 +214,17 @@ class MyLifeViewModel(
     val journalEntries: StateFlow<List<JournalEntryEntity>> = lifeModulesRepository.observeJournalEntries()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    // Hybrid AI state
+    val aiMessages: StateFlow<List<AiConversationMessage>> = hybridAiCoordinator.messages
+    val aiMode: StateFlow<AiMode> = hybridAiCoordinator.mode
+    val aiStatusDetail: StateFlow<String> = hybridAiCoordinator.statusDetail
+    val aiLoading: StateFlow<Boolean> = hybridAiCoordinator.isLoading
+    val aiLastError: StateFlow<String?> = hybridAiCoordinator.lastError
+    val isNetworkConnected: StateFlow<Boolean> = networkMonitor.isConnected
+
+    private val _pendingAiNavigateRoute = MutableStateFlow<String?>(null)
+    val pendingAiNavigateRoute: StateFlow<String?> = _pendingAiNavigateRoute.asStateFlow()
+
     // Reminder delivery statuses (keyed by task ID)
     private val _reminderStatuses = MutableStateFlow<Map<String, AlarmScheduleResult>>(emptyMap())
     val reminderStatuses: StateFlow<Map<String, AlarmScheduleResult>> = _reminderStatuses.asStateFlow()
@@ -203,6 +232,14 @@ class MyLifeViewModel(
     init {
         ensureDefaultDashboardSections()
         refreshReminderStatuses()
+        viewModelScope.launch {
+            networkMonitor.isConnected.collect { connected ->
+                hybridAiCoordinator.updateConnectivitySnapshot(connected)
+                if (connected && preferences.value.aiBackendBaseUrl.isNotBlank()) {
+                    checkAiBackendHealth()
+                }
+            }
+        }
     }
 
     // Backup UI state
@@ -288,23 +325,116 @@ class MyLifeViewModel(
         viewModelScope.launch { database.quickCaptureDao().deleteById(id) }
     }
 
-    // AI action audit log (offline-first, no embedded API key)
-    fun logOfflineAiRequest(prompt: String) {
-        val clean = prompt.trim()
-        if (clean.isEmpty()) return
+    // Hybrid AI actions
+    fun clearAiActionLogs() {
+        viewModelScope.launch { database.aiActionLogDao().clearAll() }
+    }
+
+    fun clearAiConversation() {
+        hybridAiCoordinator.clearConversation()
+    }
+
+    fun clearAiError() {
+        hybridAiCoordinator.clearError()
+    }
+
+    fun clearPendingAiNavigateRoute() {
+        _pendingAiNavigateRoute.value = null
+    }
+
+    fun checkAiBackendHealth() {
         viewModelScope.launch {
-            database.aiActionLogDao().insert(
-                AiActionLogEntity(
-                    userPrompt = clean,
-                    proposedAction = "No AI backend configured on device. Request saved locally only.",
-                    approvalStatus = "offline_pending"
-                )
+            val connected = networkMonitor.checkCurrentlyConnected()
+            if (!connected || preferences.value.aiBackendBaseUrl.isBlank()) {
+                hybridAiCoordinator.updateConnectivitySnapshot(connected, backendHealthy = false)
+                return@launch
+            }
+            val health = onlineGeminiClient.checkHealth()
+            hybridAiCoordinator.updateConnectivitySnapshot(
+                connected = connected,
+                backendHealthy = health.reachable && health.aiConfigured
             )
         }
     }
 
-    fun clearAiActionLogs() {
-        viewModelScope.launch { database.aiActionLogDao().clearAll() }
+    fun sendAiPrompt(prompt: String) {
+        val clean = prompt.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val prefs = preferences.value
+            val currentTasks = allTasks.value
+            val currentSessions = studySessions.value
+            val currentTx = transactions.value
+            val monthPrefix = todayIso.take(7)
+
+            val compactContext = if (prefs.aiShareContextSummary) {
+                CompactLifeContext(
+                    todayIso = todayIso,
+                    currency = prefs.currency,
+                    openTasksCount = currentTasks.count { !it.done },
+                    completedTasksToday = currentTasks.count { it.done && it.dateIso == todayIso },
+                    studyMinutesToday = currentSessions.filter { it.dateIso == todayIso }.sumOf { it.durationMinutes },
+                    mealsToday = meals.value.count { it.dateIso == todayIso },
+                    waterMlToday = waterToday.value.sumOf { it.amountMl },
+                    prayersCheckedToday = prayerLogsToday.value.count { it.checked },
+                    monthIncome = currentTx.filter { it.dateIso.startsWith(monthPrefix) && it.kind == "income" }.sumOf { it.amount },
+                    monthExpense = currentTx.filter { it.dateIso.startsWith(monthPrefix) && it.kind == "expense" }.sumOf { it.amount },
+                    recentSleepMinutes = sleepRecords.value.firstOrNull()?.durationMinutes,
+                    upcomingTaskTitles = if (prefs.aiIncludeTaskTitles) {
+                        currentTasks.filter { !it.done && it.dateIso >= todayIso }
+                            .sortedBy { it.dateIso }
+                            .take(6)
+                            .map { it.title }
+                    } else {
+                        emptyList()
+                    }
+                )
+            } else {
+                null
+            }
+
+            val snapshot = LocalDataSnapshot(
+                todayIso = todayIso,
+                currency = prefs.currency,
+                tasks = currentTasks,
+                academicItems = academicItems.value,
+                studyNotes = studyNotes.value,
+                studySessions = currentSessions,
+                readingItems = readingItems.value,
+                waterLogs = allWaterLogs.value,
+                transactions = currentTx,
+                habits = habits.value,
+                goals = lifeGoals.value,
+                prayerLogs = allPrayerLogs.value
+            )
+
+            val result = hybridAiCoordinator.submitPrompt(
+                prompt = clean,
+                languageCode = prefs.language.tag,
+                shareContextSummary = prefs.aiShareContextSummary,
+                compactContext = compactContext,
+                localSnapshot = snapshot,
+                globalRequireApproval = prefs.aiRequireApproval
+            )
+            result?.navigateRoute?.let { _pendingAiNavigateRoute.value = it }
+        }
+    }
+
+    fun confirmAiProposal(messageId: String, typedDeleteConfirmation: String = "") {
+        viewModelScope.launch {
+            val result = hybridAiCoordinator.confirmProposal(
+                messageId = messageId,
+                todayIso = todayIso,
+                typedDeleteConfirmation = typedDeleteConfirmation
+            )
+            result?.navigateRoute?.let { _pendingAiNavigateRoute.value = it }
+        }
+    }
+
+    fun cancelAiProposal(messageId: String) {
+        viewModelScope.launch {
+            hybridAiCoordinator.cancelProposal(messageId)
+        }
     }
 
     fun canPostNotifications(): Boolean = alarmScheduler.canPostNotifications()
@@ -1166,25 +1296,62 @@ class MyLifeViewModel(
             val saved = preferencesRepository.setAiBackendBaseUrl(rawUrl)
             if (!saved) {
                 _uiError.value = "Backend URL must start with https:// (or leave empty for offline-only mode)."
+            } else {
+                checkAiBackendHealth()
             }
         }
     }
 
-    // Backup & Restore (SAF)
-    fun exportBackup(context: Context, uri: Uri) {
+    fun setAiShareContextSummary(enabled: Boolean) {
+        runDbAction("Could not update AI privacy preference") {
+            preferencesRepository.setAiShareContextSummary(enabled)
+        }
+    }
+
+    fun setAiIncludeTaskTitles(enabled: Boolean) {
+        runDbAction("Could not update AI privacy preference") {
+            preferencesRepository.setAiIncludeTaskTitles(enabled)
+        }
+    }
+
+    // App Lock preferences
+    fun setAppLockEnabled(enabled: Boolean) {
+        runDbAction("Could not update App Lock preference") {
+            preferencesRepository.setAppLockEnabled(enabled)
+        }
+    }
+
+    fun setAppLockOnBackground(enabled: Boolean) {
+        runDbAction("Could not update background lock preference") {
+            preferencesRepository.setAppLockOnBackground(enabled)
+        }
+    }
+
+    fun setAppLockTimeoutSeconds(seconds: Int) {
+        runDbAction("Could not update lock timeout") {
+            preferencesRepository.setAppLockTimeoutSeconds(seconds)
+        }
+    }
+
+    // Backup & Restore (SAF AES-256-GCM encrypted export; encrypted + labeled legacy import)
+    fun exportEncryptedBackup(context: Context, uri: Uri, passphrase: CharArray) {
         viewModelScope.launch {
             _isBusy.value = true
             try {
-                val result = backupManager.writeExportToUri(context, uri)
+                val result = backupManager.writeEncryptedExportToUri(context, uri, passphrase)
                 _backupState.value = result.fold(
                     onSuccess = { bytes ->
-                        BackupUiState.Message("Plaintext JSON backup exported ($bytes bytes).")
+                        BackupUiState.Message("Encrypted AES-256-GCM backup exported ($bytes bytes).")
                     },
                     onFailure = { err ->
-                        BackupUiState.Message("Export failed: ${err.message}", isError = true)
+                        BackupUiState.Message(
+                            "Encrypted export failed: ${err.message ?: "unexpected error"}",
+                            isError = true
+                        )
                     }
                 )
             } finally {
+                passphrase.fill('\u0000')
                 _isBusy.value = false
             }
         }
@@ -1194,15 +1361,53 @@ class MyLifeViewModel(
         viewModelScope.launch {
             _isBusy.value = true
             try {
-                when (val validation = backupManager.inspectImportUri(context, uri)) {
-                    is BackupValidationResult.Valid -> {
-                        _backupState.value = BackupUiState.PendingRestore(validation.archive)
+                when (val result = backupManager.inspectImportUri(context, uri)) {
+                    is BackupInspectionResult.NeedsPassphrase -> {
+                        _backupState.value = BackupUiState.NeedsPassphrase(
+                            envelopeJson = result.envelopeJson,
+                            format = result.format
+                        )
                     }
-                    is BackupValidationResult.Invalid -> {
-                        _backupState.value = BackupUiState.Message(validation.reason, isError = true)
+                    is BackupInspectionResult.ReadyForRestore -> {
+                        _backupState.value = BackupUiState.PendingRestore(
+                            archive = result.archive,
+                            isLegacyPlaintext = result.isLegacyPlaintext
+                        )
+                    }
+                    is BackupInspectionResult.Invalid -> {
+                        _backupState.value = BackupUiState.Message(result.reason, isError = true)
                     }
                 }
             } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun decryptPendingBackup(passphrase: CharArray) {
+        val pending = _backupState.value as? BackupUiState.NeedsPassphrase ?: run {
+            passphrase.fill('\u0000')
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                when (val result = backupManager.decryptAndValidateEnvelope(pending.envelopeJson, passphrase)) {
+                    is BackupInspectionResult.ReadyForRestore -> {
+                        _backupState.value = BackupUiState.PendingRestore(
+                            archive = result.archive,
+                            isLegacyPlaintext = result.isLegacyPlaintext
+                        )
+                    }
+                    is BackupInspectionResult.Invalid -> {
+                        _backupState.value = pending.copy(errorMessage = result.reason)
+                    }
+                    is BackupInspectionResult.NeedsPassphrase -> {
+                        _backupState.value = pending
+                    }
+                }
+            } finally {
+                passphrase.fill('\u0000')
                 _isBusy.value = false
             }
         }
@@ -1275,7 +1480,10 @@ class MyLifeViewModelFactory(private val app: MyLifeApplication) : ViewModelProv
                 studyRepository = app.studyRepository,
                 lifeModulesRepository = app.lifeModulesRepository,
                 backupManager = app.backupManager,
-                alarmScheduler = app.alarmScheduler
+                alarmScheduler = app.alarmScheduler,
+                networkMonitor = app.networkMonitor,
+                onlineGeminiClient = app.onlineGeminiClient,
+                hybridAiCoordinator = app.hybridAiCoordinator
             ) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

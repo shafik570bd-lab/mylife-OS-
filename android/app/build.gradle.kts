@@ -73,6 +73,13 @@ android {
     sourceSets {
         getByName("androidTest").assets.srcDirs("$projectDir/schemas")
     }
+    lint {
+        htmlReport = true
+        xmlReport = true
+        checkReleaseBuilds = false
+        abortOnError = true
+        warningsAsErrors = false
+    }
 }
 
 ksp {
@@ -99,6 +106,7 @@ dependencies {
 
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.biometric)
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)

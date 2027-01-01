@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import crypto from 'node:crypto';
 import express from 'express';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
@@ -11,13 +12,17 @@ const __dirname = path.dirname(__filename);
 
 const ALLOWED_INTENTS = [
   'planner.addTask',
+  'planner.addReminder',
   'study.logSession',
+  'study.saveNote',
   'nutrition.logMeal',
   'nutrition.logWater',
   'exercise.logSession',
   'finance.addTransaction',
+  'goal.updateProgress',
   'prayer.markCheckIn',
   'journal.addEntry',
+  'app.navigate',
   'data.deleteRecords',
   'assistant.answer',
 ] as const;
@@ -48,14 +53,18 @@ Strict domain & safety rules:
 8. Keep replies concise, calm, practical, and honest based only on the compact context provided.
 
 Allowed intents and payload fields:
-- "planner.addTask": { title, date (YYYY-MM-DD), dueTime (HH:mm or null), category, priority ("high"|"medium"|"calm"), kind ("task"|"appointment"|"reminder") }
+- "planner.addTask": { title, date (YYYY-MM-DD), dueTime (HH:mm or null), category, priority ("high"|"medium"|"low"), kind ("task"|"appointment"|"event") }
+- "planner.addReminder": { title, date (YYYY-MM-DD), dueTime (HH:mm), category, priority ("high"|"medium"|"low") }
 - "study.logSession": { topic, durationMinutes (number), mode ("focus"|"pomodoro"|"revision") }
+- "study.saveNote": { title, content }
 - "nutrition.logMeal": { slot ("breakfast"|"lunch"|"dinner"|"snack"), description }
 - "nutrition.logWater": { amountMl (number) }
 - "exercise.logSession": { type ("walking"|"running"|"gym"|"home_workout"|"stretching"|"cycling"|"sports"|"custom"), durationMinutes (number), intensity ("light"|"moderate"|"vigorous") }
 - "finance.addTransaction": { kind ("income"|"expense"), category, description, amount (number) }
+- "goal.updateProgress": { title, progressPct (number 0-100) }
 - "prayer.markCheckIn": { prayerKey ("fajr"|"dhuhr"|"asr"|"maghrib"|"isha") }
-- "journal.addEntry": { kind ("daily"|"weekly"|"monthly"|"yearly"), title, body, moodTag (string or null) }
+- "journal.addEntry": { kind ("daily"|"gratitude"|"weekly"|"monthly"|"note"), title, body }
+- "app.navigate": { route ("home"|"planner"|"study"|"life"|"analytics"|"settings") }
 - "data.deleteRecords": { target (string) }
 - "assistant.answer": {} (for Q&A, summaries, or advice)`;
 
@@ -132,8 +141,14 @@ function parseAiOutput(rawText: string): AssistResponseShape {
     : 'confirm';
 
   // Enforce server-side policy invariants regardless of model output
-  if (intent === 'data.deleteRecords') approvalPolicy = 'strong_confirm';
-  if (intent === 'finance.addTransaction' && approvalPolicy === 'low_risk') {
+  if (intent === 'data.deleteRecords') {
+    approvalPolicy = 'strong_confirm';
+  } else if (
+    (intent === 'finance.addTransaction' ||
+      intent === 'journal.addEntry' ||
+      intent === 'prayer.markCheckIn') &&
+    approvalPolicy === 'low_risk'
+  ) {
     approvalPolicy = 'confirm';
   }
 
@@ -199,19 +214,80 @@ function mapUpstreamError(err: unknown): { status: number; message: string } {
   };
 }
 
+function sanitizeHistory(raw: unknown): string {
+  if (!Array.isArray(raw)) return '';
+  const turns = raw
+    .slice(-4)
+    .map((item) => {
+      if (!item || typeof item !== 'object') return null;
+      const obj = item as Record<string, unknown>;
+      const role = obj.role === 'assistant' ? 'assistant' : 'user';
+      const text = typeof obj.text === 'string' ? obj.text.trim().slice(0, 260) : '';
+      return text ? `${role}: ${text}` : null;
+    })
+    .filter((v): v is string => Boolean(v));
+  return turns.length > 0 ? `\nRecent conversation context:\n${turns.join('\n')}` : '';
+}
+
+function isAuthorized(req: express.Request): boolean {
+  const configuredToken = process.env.AI_BACKEND_TOKEN?.trim();
+  if (!configuredToken) return true;
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return false;
+  const provided = authHeader.slice('Bearer '.length).trim();
+  const expectedBuf = Buffer.from(configuredToken, 'utf8');
+  const providedBuf = Buffer.from(provided, 'utf8');
+  if (expectedBuf.length !== providedBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, providedBuf);
+}
+
+const rateBuckets = new Map<string, { count: number; resetAtMs: number }>();
+function checkRateLimit(clientKey: string, limit = 30, windowMs = 60_000): boolean {
+  const now = Date.now();
+  const current = rateBuckets.get(clientKey);
+  if (!current || current.resetAtMs <= now) {
+    rateBuckets.set(clientKey, { count: 1, resetAtMs: now + windowMs });
+    if (rateBuckets.size > 500) {
+      for (const [k, v] of rateBuckets) {
+        if (v.resetAtMs <= now) rateBuckets.delete(k);
+      }
+    }
+    return true;
+  }
+  if (current.count >= limit) return false;
+  current.count += 1;
+  return true;
+}
+
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   const port = Number(process.env.PORT || 3000);
 
   app.disable('x-powered-by');
   app.use(express.json({ limit: '64kb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, aiConfigured: Boolean(getGeminiClient()) });
+    res.json({
+      ok: true,
+      aiConfigured: Boolean(getGeminiClient()),
+      authRequired: Boolean(process.env.AI_BACKEND_TOKEN?.trim()),
+      model: 'gemini-helium',
+    });
   });
 
   app.post('/api/ai/assist', async (req, res) => {
     try {
+      if (!isAuthorized(req)) {
+        res.status(401).json({ error: 'Unauthorized request.' });
+        return;
+      }
+      const clientKey = req.ip || 'unknown';
+      if (!checkRateLimit(clientKey)) {
+        res.status(429).json({ error: 'Too many AI requests. Please wait a minute and try again.' });
+        return;
+      }
+
       const body = req.body as Record<string, unknown> | undefined;
       const prompt = typeof body?.prompt === 'string' ? body.prompt.trim() : '';
       const language =
@@ -238,7 +314,8 @@ async function startServer() {
       }
 
       const contextJson = sanitizeContext(body?.context);
-      const userInput = `UI Language: ${language}\nCompact local life summary (read-only counts): ${contextJson}\n\nUser request: ${prompt}`;
+      const historyBlock = sanitizeHistory(body?.history);
+      const userInput = `UI Language: ${language}\nCompact local life summary (read-only counts): ${contextJson}${historyBlock}\n\nUser request: ${prompt}`;
 
       let interaction;
       let lastErr: unknown;

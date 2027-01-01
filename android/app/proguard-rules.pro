@@ -21,6 +21,9 @@
 -keep class com.mylifeos.app.security.BackupArchiveContract { *; }
 -keep class com.mylifeos.app.data.backup.** { *; }
 
+# Keep AndroidX BiometricPrompt callbacks and framework integration
+-keep class androidx.biometric.** { *; }
+
 # Keep source file names and line numbers for readable local crash traces
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile

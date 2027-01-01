@@ -3,6 +3,7 @@ package com.mylifeos.app.data.preferences
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -21,16 +22,21 @@ data class UserPreferences(
     val timeFormat: String = "12h",
     val aiRequireApproval: Boolean = true,
     val appLockEnabled: Boolean = false,
+    val appLockOnBackground: Boolean = true,
+    val appLockTimeoutSeconds: Int = 0,
     val dashboardShowPrayerCard: Boolean = true,
     val dashboardShowQuickCapture: Boolean = true,
     val dashboardCompactMode: Boolean = false,
-    val aiBackendBaseUrl: String = ""
+    val aiBackendBaseUrl: String = "",
+    val aiShareContextSummary: Boolean = true,
+    val aiIncludeTaskTitles: Boolean = false
 )
 
 object PreferencesValidation {
     val ALLOWED_CURRENCIES = setOf("BDT", "USD", "EUR", "GBP", "SAR", "AED", "INR")
     val ALLOWED_WEEK_STARTS = setOf("Saturday", "Sunday", "Monday")
     val ALLOWED_TIME_FORMATS = setOf("12h", "24h")
+    val ALLOWED_LOCK_TIMEOUTS_SECONDS = setOf(0, 30, 300)
 
     fun normalizeHttpsBackendUrl(raw: String): String? {
         val trimmed = raw.trim().trimEnd('/')
@@ -52,10 +58,14 @@ class UserPreferencesRepository(private val context: Context) {
         val TIME_FORMAT = stringPreferencesKey("time_format")
         val AI_REQUIRE_APPROVAL = booleanPreferencesKey("ai_require_approval")
         val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
+        val APP_LOCK_ON_BACKGROUND = booleanPreferencesKey("app_lock_on_background")
+        val APP_LOCK_TIMEOUT_SECONDS = intPreferencesKey("app_lock_timeout_seconds")
         val DASHBOARD_SHOW_PRAYER = booleanPreferencesKey("dashboard_show_prayer")
         val DASHBOARD_SHOW_CAPTURE = booleanPreferencesKey("dashboard_show_capture")
         val DASHBOARD_COMPACT = booleanPreferencesKey("dashboard_compact")
         val AI_BACKEND_URL = stringPreferencesKey("ai_backend_base_url")
+        val AI_SHARE_CONTEXT = booleanPreferencesKey("ai_share_context_summary")
+        val AI_INCLUDE_TASK_TITLES = booleanPreferencesKey("ai_include_task_titles")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -69,10 +79,15 @@ class UserPreferencesRepository(private val context: Context) {
             timeFormat = prefs[Keys.TIME_FORMAT] ?: "12h",
             aiRequireApproval = prefs[Keys.AI_REQUIRE_APPROVAL] ?: true,
             appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false,
+            appLockOnBackground = prefs[Keys.APP_LOCK_ON_BACKGROUND] ?: true,
+            appLockTimeoutSeconds = (prefs[Keys.APP_LOCK_TIMEOUT_SECONDS] ?: 0)
+                .takeIf { it in PreferencesValidation.ALLOWED_LOCK_TIMEOUTS_SECONDS } ?: 0,
             dashboardShowPrayerCard = prefs[Keys.DASHBOARD_SHOW_PRAYER] ?: true,
             dashboardShowQuickCapture = prefs[Keys.DASHBOARD_SHOW_CAPTURE] ?: true,
             dashboardCompactMode = prefs[Keys.DASHBOARD_COMPACT] ?: false,
-            aiBackendBaseUrl = prefs[Keys.AI_BACKEND_URL] ?: ""
+            aiBackendBaseUrl = prefs[Keys.AI_BACKEND_URL] ?: "",
+            aiShareContextSummary = prefs[Keys.AI_SHARE_CONTEXT] ?: true,
+            aiIncludeTaskTitles = prefs[Keys.AI_INCLUDE_TASK_TITLES] ?: false
         )
     }
 
@@ -111,6 +126,16 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.APP_LOCK_ENABLED] = enabled }
     }
 
+    suspend fun setAppLockOnBackground(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.APP_LOCK_ON_BACKGROUND] = enabled }
+    }
+
+    suspend fun setAppLockTimeoutSeconds(seconds: Int) {
+        if (seconds in PreferencesValidation.ALLOWED_LOCK_TIMEOUTS_SECONDS) {
+            context.dataStore.edit { it[Keys.APP_LOCK_TIMEOUT_SECONDS] = seconds }
+        }
+    }
+
     suspend fun setDashboardShowPrayerCard(show: Boolean) {
         context.dataStore.edit { it[Keys.DASHBOARD_SHOW_PRAYER] = show }
     }
@@ -127,5 +152,13 @@ class UserPreferencesRepository(private val context: Context) {
         val normalized = PreferencesValidation.normalizeHttpsBackendUrl(rawUrl) ?: return false
         context.dataStore.edit { it[Keys.AI_BACKEND_URL] = normalized }
         return true
+    }
+
+    suspend fun setAiShareContextSummary(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AI_SHARE_CONTEXT] = enabled }
+    }
+
+    suspend fun setAiIncludeTaskTitles(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AI_INCLUDE_TASK_TITLES] = enabled }
     }
 }

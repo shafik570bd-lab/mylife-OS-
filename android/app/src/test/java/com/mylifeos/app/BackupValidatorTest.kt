@@ -103,4 +103,46 @@ class BackupValidatorTest {
 
         assertTrue(BackupValidator.validateJson(json) is BackupValidationResult.Invalid)
     }
+
+    @Test
+    fun plaintextClaimingEncrypted_isRejected() {
+        val json = """
+            {
+              "app": "${BackupArchiveContract.APP_IDENTIFIER}",
+              "schemaVersion": ${BackupArchiveContract.SCHEMA_VERSION},
+              "encrypted": true,
+              "data": { "planner_tasks": [] }
+            }
+        """.trimIndent()
+
+        val result = BackupValidator.validateJson(json, isEncryptedSource = false)
+        assertTrue(result is BackupValidationResult.Invalid)
+    }
+
+    @Test
+    fun decryptedEncryptedArchive_preservesEncryptionMetadata() {
+        val json = """
+            {
+              "app": "${BackupArchiveContract.APP_IDENTIFIER}",
+              "schemaVersion": ${BackupArchiveContract.SCHEMA_VERSION},
+              "encrypted": true,
+              "data": { "planner_tasks": [] }
+            }
+        """.trimIndent()
+
+        val result = BackupValidator.validateJson(
+            rawJson = json,
+            isEncryptedSource = true,
+            encryptionFormat = "mylife-os-encrypted-v2"
+        )
+        assertTrue(result is BackupValidationResult.Valid)
+        val archive = (result as BackupValidationResult.Valid).archive
+        assertTrue(archive.isEncrypted)
+        assertEquals("mylife-os-encrypted-v2", archive.encryptionFormat)
+    }
+
+    @Test
+    fun emptyArchive_isRejected() {
+        assertTrue(BackupValidator.validateJson("") is BackupValidationResult.Invalid)
+    }
 }

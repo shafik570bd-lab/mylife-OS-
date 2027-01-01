@@ -8,9 +8,9 @@ import org.json.JSONObject
  * Pure JVM-testable validator for MyLife OS JSON backup archives.
  *
  * Security notes:
- * - Backups are currently plaintext JSON selected explicitly by the user via SAF.
- * - Do NOT claim backup encryption until an authenticated encryption envelope
- *   (e.g., AES-GCM with PBKDF2/Argon2 passphrase derivation) is implemented and tested.
+ * - Encrypted exports use AES-256-GCM envelopes via [BackupCrypto] (v2 format with header AAD).
+ * - Plaintext archives claiming `"encrypted": true` without a decrypted envelope source are rejected
+ *   to prevent silent downgrade or stripped-envelope attacks.
  */
 data class ValidatedBackupArchive(
     val app: String,
@@ -19,7 +19,9 @@ data class ValidatedBackupArchive(
     val root: JSONObject,
     val data: JSONObject,
     val groupCounts: Map<String, Int>,
-    val totalRecords: Int
+    val totalRecords: Int,
+    val isEncrypted: Boolean = false,
+    val encryptionFormat: String? = null
 )
 
 sealed class BackupValidationResult {
@@ -28,7 +30,11 @@ sealed class BackupValidationResult {
 }
 
 object BackupValidator {
-    fun validateJson(rawJson: String): BackupValidationResult {
+    fun validateJson(
+        rawJson: String,
+        isEncryptedSource: Boolean = false,
+        encryptionFormat: String? = null
+    ): BackupValidationResult {
         val bytes = rawJson.toByteArray(Charsets.UTF_8)
         if (bytes.isEmpty()) {
             return BackupValidationResult.Invalid("Backup file is empty.")
@@ -62,6 +68,13 @@ object BackupValidator {
             )
         }
 
+        // Prevent accepting a stripped/downgraded plaintext archive that claims to be encrypted.
+        if (root.optBoolean("encrypted", false) && !isEncryptedSource) {
+            return BackupValidationResult.Invalid(
+                "Archive is marked as encrypted but does not have a valid encrypted envelope."
+            )
+        }
+
         val data = root.optJSONObject("data")
             ?: return BackupValidationResult.Invalid("Missing required 'data' object in archive.")
 
@@ -86,7 +99,6 @@ object BackupValidator {
                     if (value !is JSONArray) {
                         return BackupValidationResult.Invalid("Group '$key' must be a JSON array.")
                     }
-                    // Verify every array element is a JSON object (reject arbitrary primitives).
                     for (i in 0 until value.length()) {
                         if (value.opt(i) !is JSONObject) {
                             return BackupValidationResult.Invalid(
@@ -109,7 +121,9 @@ object BackupValidator {
                 root = root,
                 data = data,
                 groupCounts = counts,
-                totalRecords = totalRecords
+                totalRecords = totalRecords,
+                isEncrypted = isEncryptedSource,
+                encryptionFormat = encryptionFormat
             )
         )
     }

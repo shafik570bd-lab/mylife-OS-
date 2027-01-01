@@ -45,8 +45,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.mylifeos.app.R
+import com.mylifeos.app.ai.AiApprovalPolicy
+import com.mylifeos.app.ai.AiMode
+import com.mylifeos.app.ai.ProposalState
 import com.mylifeos.app.data.local.StudyCourseEntity
 import com.mylifeos.app.data.local.StudyNoteEntity
+import com.mylifeos.app.data.preferences.AppLanguage
 import com.mylifeos.app.ui.MyLifeViewModel
 import kotlinx.coroutines.delay
 
@@ -858,14 +862,67 @@ private fun ResearchTab(viewModel: MyLifeViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AssistantScreen(viewModel: MyLifeViewModel) {
+fun AssistantScreen(
+    viewModel: MyLifeViewModel,
+    onNavigate: (String) -> Unit = {}
+) {
+    val messages by viewModel.aiMessages.collectAsState()
+    val aiMode by viewModel.aiMode.collectAsState()
+    val statusDetail by viewModel.aiStatusDetail.collectAsState()
+    val isLoading by viewModel.aiLoading.collectAsState()
+    val lastError by viewModel.aiLastError.collectAsState()
+    val pendingNavRoute by viewModel.pendingAiNavigateRoute.collectAsState()
     val logs by viewModel.aiActionLogs.collectAsState()
-    val tasks by viewModel.allTasks.collectAsState()
-    val sessions by viewModel.studySessions.collectAsState()
-    val waterToday by viewModel.waterToday.collectAsState()
-    val prayerLogs by viewModel.prayerLogsToday.collectAsState()
+    val prefs by viewModel.preferences.collectAsState()
+
     var prompt by remember { mutableStateOf("") }
+    var showAuditLog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pendingNavRoute) {
+        val route = pendingNavRoute
+        if (route != null) {
+            viewModel.clearPendingAiNavigateRoute()
+            onNavigate(route)
+        }
+    }
+
+    val quickPrompts = remember(prefs.language) {
+        when (prefs.language) {
+            AppLanguage.BN -> listOf(
+                "আজকের কাজ দেখাও",
+                "এই মাসের খরচ দেখাও",
+                "২৫০ মিলি পানি লগ করো",
+                "Planner খোলো"
+            )
+            AppLanguage.AR -> listOf(
+                "أظهر مهامي اليوم",
+                "ملخص الدراسة هذا الأسبوع",
+                "سجل 250 مل ماء",
+                "افتح المخطط"
+            )
+            AppLanguage.EN -> listOf(
+                "Show my tasks for today.",
+                "Find my unfinished assignments.",
+                "Summarize my study sessions this week.",
+                "Show my expenses this month.",
+                "How much water did I record today?",
+                "Open the Planner."
+            )
+        }
+    }
+
+    val modeLabel = when (aiMode) {
+        AiMode.ONLINE -> "Online Gemini"
+        AiMode.OFFLINE -> "Offline Local"
+        AiMode.CHECKING -> "Checking..."
+    }
+    val privacySummary = when {
+        !prefs.aiShareContextSummary -> "Context sharing: OFF"
+        prefs.aiIncludeTaskTitles -> "Context: counts + upcoming task titles (never journals/notes)"
+        else -> "Context: counts only (never journals/notes)"
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -874,70 +931,235 @@ fun AssistantScreen(viewModel: MyLifeViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text(text = stringResource(R.string.assistant_title), style = MaterialTheme.typography.headlineSmall)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(text = stringResource(R.string.assistant_title), style = MaterialTheme.typography.headlineSmall)
+                if (messages.isNotEmpty()) {
+                    TextButton(onClick = { viewModel.clearAiConversation() }) {
+                        Text("Clear chat")
+                    }
+                }
+            }
         }
+
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                colors = CardDefaults.cardColors(
+                    containerColor = if (aiMode == AiMode.ONLINE) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    }
+                )
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(stringResource(R.string.assistant_offline_notice_title), style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(text = "Mode: $modeLabel", style = MaterialTheme.typography.titleSmall)
+                        TextButton(onClick = { viewModel.checkAiBackendHealth() }) {
+                            Text("Check")
+                        }
+                    }
+                    Text(text = statusDetail, style = MaterialTheme.typography.bodySmall)
                     Text(
-                        stringResource(R.string.assistant_offline_notice_body),
-                        style = MaterialTheme.typography.bodySmall
+                        text = privacySummary,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
         }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Compact local summary (never includes journal text or student notes)", style = MaterialTheme.typography.labelLarge)
-                    Text("Open tasks: ${tasks.count { !it.done }}", style = MaterialTheme.typography.bodySmall)
-                    Text("Study minutes today: ${sessions.filter { it.dateIso == viewModel.todayIso }.sumOf { it.durationMinutes }}", style = MaterialTheme.typography.bodySmall)
-                    Text("Water today: ${waterToday.sumOf { it.amountMl }} ml", style = MaterialTheme.typography.bodySmall)
-                    Text("Prayer check-ins today: ${prayerLogs.count { it.checked }} / 5", style = MaterialTheme.typography.bodySmall)
+
+        if (isLoading) {
+            item {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+        }
+
+        if (lastError != null) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = lastError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { viewModel.clearAiError() }) { Text("Dismiss") }
+                    }
                 }
             }
         }
+
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = prompt,
                         onValueChange = { prompt = it },
-                        label = { Text("Draft an AI request (saved locally only)") },
+                        label = { Text("Ask or give a command (EN / বাংলা / العربية)") },
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 2
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                viewModel.logOfflineAiRequest(prompt)
-                                prompt = ""
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Save draft request") }
-                        if (logs.isNotEmpty()) {
-                            OutlinedButton(onClick = { viewModel.clearAiActionLogs() }) {
-                                Text("Clear log")
-                            }
+                    Button(
+                        enabled = prompt.isNotBlank() && !isLoading,
+                        onClick = {
+                            val toSend = prompt
+                            prompt = ""
+                            viewModel.sendAiPrompt(toSend)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (isLoading) "Processing..." else "Send") }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        quickPrompts.forEach { sample ->
+                            FilterChip(
+                                selected = false,
+                                onClick = { prompt = sample },
+                                label = { Text(sample, style = MaterialTheme.typography.labelSmall) }
+                            )
                         }
                     }
                 }
             }
         }
-        if (logs.isEmpty()) {
+
+        if (messages.isEmpty()) {
             item {
-                Text("No AI requests logged yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "Ask about today's tasks, unfinished assignments, study notes, weekly study summary, monthly expenses, water intake, goals, prayer history, or request a validated action.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         } else {
-            items(logs, key = { it.id }) { log ->
+            items(messages, key = { it.id }) { msg ->
+                val isUser = msg.isUser
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = if (isUser) {
+                        CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                    } else {
+                        CardDefaults.cardColors()
+                    }
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = if (isUser) "You" else msg.source.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(text = msg.text, style = MaterialTheme.typography.bodyMedium)
+
+                        msg.fallbackNote?.let { note ->
+                            Text(
+                                text = note,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        val proposal = msg.proposal
+                        if (!isUser && proposal != null && msg.proposalState == ProposalState.PENDING_APPROVAL) {
+                            var typedConfirm by remember(msg.id) { mutableStateOf("") }
+                            val needsStrongDelete = proposal.approvalPolicy == AiApprovalPolicy.STRONG_CONFIRM
+
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (needsStrongDelete) {
+                                        MaterialTheme.colorScheme.errorContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    }
+                                )
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = if (needsStrongDelete) "Strong confirmation required" else "Confirm proposed action",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Text(text = proposal.proposedAction, style = MaterialTheme.typography.bodySmall)
+                                    if (needsStrongDelete) {
+                                        OutlinedTextField(
+                                            value = typedConfirm,
+                                            onValueChange = { typedConfirm = it },
+                                            label = { Text("Type DELETE to acknowledge") },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            enabled = !needsStrongDelete || typedConfirm.trim() == "DELETE",
+                                            onClick = { viewModel.confirmAiProposal(msg.id, typedConfirm) },
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Confirm") }
+                                        OutlinedButton(
+                                            onClick = { viewModel.cancelAiProposal(msg.id) },
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Cancel") }
+                                    }
+                                }
+                            }
+                        }
+
+                        msg.executionMessage?.let { execMsg ->
+                            Text(
+                                text = execMsg,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = when (msg.proposalState) {
+                                    ProposalState.EXECUTED -> MaterialTheme.colorScheme.primary
+                                    ProposalState.FAILED, ProposalState.REJECTED -> MaterialTheme.colorScheme.error
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = { showAuditLog = !showAuditLog }) {
+                    Text(if (showAuditLog) "Hide action log (${logs.size})" else "Show action log (${logs.size})")
+                }
+                if (logs.isNotEmpty() && showAuditLog) {
+                    TextButton(onClick = { viewModel.clearAiActionLogs() }) {
+                        Text("Clear log")
+                    }
+                }
+            }
+        }
+
+        if (showAuditLog) {
+            items(logs.take(15), key = { it.id }) { log ->
                 Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(log.userPrompt, style = MaterialTheme.typography.bodyMedium)
-                        Text("${log.approvalStatus} • ${log.proposedAction}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(log.userPrompt, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "${log.approvalStatus} • ${log.proposedAction}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

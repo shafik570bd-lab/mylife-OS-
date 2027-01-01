@@ -16,6 +16,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,11 +48,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.mylifeos.app.R
+import com.mylifeos.app.data.backup.BackupCrypto
 import com.mylifeos.app.data.local.JournalEntryEntity
 import com.mylifeos.app.data.preferences.AppLanguage
 import com.mylifeos.app.data.preferences.AppThemeMode
+import com.mylifeos.app.security.AppLockController
+import com.mylifeos.app.security.BiometricLockPolicy
+import com.mylifeos.app.security.LockAvailability
 import com.mylifeos.app.ui.BackupUiState
 import com.mylifeos.app.ui.MyLifeViewModel
 import java.time.LocalDate
@@ -1135,7 +1143,13 @@ private fun JournalTab(viewModel: MyLifeViewModel) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(viewModel: MyLifeViewModel) {
+fun SettingsScreen(
+    viewModel: MyLifeViewModel,
+    appLockController: AppLockController? = null,
+    onAllowTransientSystemUi: () -> Unit = {},
+    onLockNow: () -> Unit = {},
+    onMarkUnlocked: () -> Unit = {}
+) {
     val context = LocalContext.current
     val prefs by viewModel.preferences.collectAsState()
     val backupState by viewModel.backupState.collectAsState()
@@ -1143,11 +1157,29 @@ fun SettingsScreen(viewModel: MyLifeViewModel) {
     var showResetDialog by remember { mutableStateOf(false) }
     var resetConfirmText by remember { mutableStateOf("") }
 
+    var showExportPassphraseDialog by remember { mutableStateOf(false) }
+    var exportPassphrase by remember { mutableStateOf("") }
+    var exportPassphraseConfirm by remember { mutableStateOf("") }
+    var exportPassphraseVisible by remember { mutableStateOf(false) }
+    var pendingExportPassphrase by remember { mutableStateOf<CharArray?>(null) }
+
+    var decryptPassphrase by remember { mutableStateOf("") }
+    var decryptPassphraseVisible by remember { mutableStateOf(false) }
+
+    var lockStatusMessage by remember { mutableStateOf<String?>(null) }
+    val lockAvailability = remember(appLockController, context) {
+        appLockController?.checkAvailability(context) ?: LockAvailability.HARDWARE_UNAVAILABLE
+    }
+
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        if (uri != null) {
-            viewModel.exportBackup(context, uri)
+        val pass = pendingExportPassphrase
+        pendingExportPassphrase = null
+        if (uri != null && pass != null) {
+            viewModel.exportEncryptedBackup(context, uri, pass)
+        } else {
+            pass?.fill('\u0000')
         }
     }
 
@@ -1159,7 +1191,148 @@ fun SettingsScreen(viewModel: MyLifeViewModel) {
         }
     }
 
+    if (showExportPassphraseDialog) {
+        val minLen = BackupCrypto.MIN_PASSPHRASE_LENGTH
+        val matches = exportPassphrase == exportPassphraseConfirm
+        val valid = exportPassphrase.length >= minLen && matches
+        AlertDialog(
+            onDismissRequest = {
+                showExportPassphraseDialog = false
+                exportPassphrase = ""
+                exportPassphraseConfirm = ""
+            },
+            title = { Text("Create backup passphrase") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Your backup will be encrypted with AES-256-GCM (PBKDF2-HMAC-SHA256). " +
+                            "Keep this passphrase safe — it cannot be recovered if lost.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = exportPassphrase,
+                        onValueChange = { exportPassphrase = it },
+                        label = { Text("Passphrase (min $minLen chars)") },
+                        singleLine = true,
+                        visualTransformation = if (exportPassphraseVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        trailingIcon = {
+                            IconButton(onClick = { exportPassphraseVisible = !exportPassphraseVisible }) {
+                                Icon(
+                                    imageVector = if (exportPassphraseVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                    contentDescription = if (exportPassphraseVisible) "Hide passphrase" else "Show passphrase"
+                                )
+                            }
+                        }
+                    )
+                    OutlinedTextField(
+                        value = exportPassphraseConfirm,
+                        onValueChange = { exportPassphraseConfirm = it },
+                        label = { Text("Confirm passphrase") },
+                        singleLine = true,
+                        visualTransformation = if (exportPassphraseVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        isError = exportPassphraseConfirm.isNotEmpty() && !matches,
+                        supportingText = {
+                            if (exportPassphraseConfirm.isNotEmpty() && !matches) {
+                                Text("Passphrases do not match.")
+                            }
+                        }
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = valid,
+                    onClick = {
+                        pendingExportPassphrase?.fill('\u0000')
+                        pendingExportPassphrase = exportPassphrase.toCharArray()
+                        exportPassphrase = ""
+                        exportPassphraseConfirm = ""
+                        exportPassphraseVisible = false
+                        showExportPassphraseDialog = false
+                        onAllowTransientSystemUi()
+                        exportLauncher.launch("mylife-os-backup-${viewModel.todayIso}.enc.json")
+                    }
+                ) { Text("Choose Destination") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showExportPassphraseDialog = false
+                        exportPassphrase = ""
+                        exportPassphraseConfirm = ""
+                        exportPassphraseVisible = false
+                    }
+                ) { Text("Cancel") }
+            }
+        )
+    }
+
     when (val state = backupState) {
+        is BackupUiState.NeedsPassphrase -> {
+            AlertDialog(
+                onDismissRequest = {
+                    decryptPassphrase = ""
+                    decryptPassphraseVisible = false
+                    viewModel.dismissBackupDialog()
+                },
+                title = { Text("Decrypt encrypted backup") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Enter the passphrase used when this encrypted backup (${state.format}) was created.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        OutlinedTextField(
+                            value = decryptPassphrase,
+                            onValueChange = { decryptPassphrase = it },
+                            label = { Text("Backup passphrase") },
+                            singleLine = true,
+                            visualTransformation = if (decryptPassphraseVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            isError = !state.errorMessage.isNullOrBlank(),
+                            trailingIcon = {
+                                IconButton(onClick = { decryptPassphraseVisible = !decryptPassphraseVisible }) {
+                                    Icon(
+                                        imageVector = if (decryptPassphraseVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                        contentDescription = if (decryptPassphraseVisible) "Hide passphrase" else "Show passphrase"
+                                    )
+                                }
+                            }
+                        )
+                        if (!state.errorMessage.isNullOrBlank()) {
+                            Text(
+                                state.errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = decryptPassphrase.isNotEmpty(),
+                        onClick = {
+                            val chars = decryptPassphrase.toCharArray()
+                            decryptPassphrase = ""
+                            decryptPassphraseVisible = false
+                            viewModel.decryptPendingBackup(chars)
+                        }
+                    ) { Text("Decrypt & Verify") }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            decryptPassphrase = ""
+                            decryptPassphraseVisible = false
+                            viewModel.dismissBackupDialog()
+                        }
+                    ) { Text("Cancel") }
+                }
+            )
+        }
         is BackupUiState.PendingRestore -> {
             val archive = state.archive
             AlertDialog(
@@ -1167,7 +1340,8 @@ fun SettingsScreen(viewModel: MyLifeViewModel) {
                 title = { Text("Confirm backup restore") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("This will replace your current local Room database with:")
+                        Text("This will atomically replace your local Room database with:")
+                        Text("• Format: ${if (state.isLegacyPlaintext) "Legacy unencrypted JSON" else "AES-256-GCM (${archive.encryptionFormat ?: "encrypted"})"}")
                         Text("• Schema version: ${archive.schemaVersion}")
                         Text("• Total records: ${archive.totalRecords}")
                         if (archive.exportedAt.isNotBlank()) {
@@ -1176,11 +1350,19 @@ fun SettingsScreen(viewModel: MyLifeViewModel) {
                         archive.groupCounts.filterValues { it > 0 }.entries.take(8).forEach { (k, v) ->
                             Text("  - $k: $v", style = MaterialTheme.typography.bodySmall)
                         }
-                        Text(
-                            "Note: Backups are currently unencrypted JSON. Export a backup of your current data first if needed.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        if (state.isLegacyPlaintext) {
+                            Text(
+                                "Warning: This is a legacy unencrypted backup file. Export an encrypted backup after restoring.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else {
+                            Text(
+                                "Decryption and schema checks passed. Export a backup of your current data first if needed.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 },
                 confirmButton = {
@@ -1371,6 +1553,7 @@ fun SettingsScreen(viewModel: MyLifeViewModel) {
         }
 
         item {
+            var backendUrlDraft by remember(prefs.aiBackendBaseUrl) { mutableStateOf(prefs.aiBackendBaseUrl) }
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Privacy & Security", style = MaterialTheme.typography.titleMedium)
@@ -1381,18 +1564,155 @@ fun SettingsScreen(viewModel: MyLifeViewModel) {
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Require approval for AI actions", style = MaterialTheme.typography.bodyMedium)
-                            Text("No API keys are bundled in this APK.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Finance, journal, prayer, and delete requests always require confirmation.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(
                             checked = prefs.aiRequireApproval,
                             onCheckedChange = { viewModel.setAiRequireApproval(it) }
                         )
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Share compact summary with Online AI", style = MaterialTheme.typography.bodyMedium)
+                            Text("Counts only. Full journal bodies and student notes are never sent.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = prefs.aiShareContextSummary,
+                            onCheckedChange = { viewModel.setAiShareContextSummary(it) }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Include upcoming task titles", style = MaterialTheme.typography.bodyMedium)
+                            Text("Optional; off by default for stricter privacy.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = prefs.aiIncludeTaskTitles,
+                            enabled = prefs.aiShareContextSummary,
+                            onCheckedChange = { viewModel.setAiIncludeTaskTitles(it) }
+                        )
+                    }
+                    OutlinedTextField(
+                        value = backendUrlDraft,
+                        onValueChange = { backendUrlDraft = it },
+                        label = { Text("Online AI HTTPS backend URL") },
+                        placeholder = { Text("https://your-server.example.com (blank = offline only)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { viewModel.setAiBackendBaseUrl(backendUrlDraft) },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Save URL") }
+                        OutlinedButton(
+                            onClick = { viewModel.checkAiBackendHealth() },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Test backend") }
+                    }
                     Text(
-                        "App Lock (Biometric / Device Credential): pending androidx.biometric integration in Android Studio build before release. No fake lock screen is enabled.",
+                        "No Gemini API keys are bundled in this APK. The backend stores GEMINI_API_KEY server-side.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("App Lock (Biometric / Device Credential)", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                BiometricLockPolicy.availabilityMessage(lockAvailability),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = prefs.appLockEnabled,
+                            enabled = appLockController != null,
+                            onCheckedChange = { wantEnabled ->
+                                val controller = appLockController ?: return@Switch
+                                if (wantEnabled) {
+                                    if (lockAvailability != LockAvailability.READY) {
+                                        lockStatusMessage = BiometricLockPolicy.availabilityMessage(lockAvailability)
+                                        return@Switch
+                                    }
+                                    controller.requestUnlock(
+                                        title = "Enable App Lock",
+                                        subtitle = "Verify using Android biometrics or screen lock",
+                                        onAuthenticated = {
+                                            viewModel.setAppLockEnabled(true)
+                                            onMarkUnlocked()
+                                            lockStatusMessage = "App Lock enabled. Recent-apps preview is now protected."
+                                        },
+                                        onError = { err -> lockStatusMessage = err }
+                                    )
+                                } else {
+                                    if (lockAvailability != LockAvailability.READY) {
+                                        // Allow turning off if OS screen lock was removed externally.
+                                        viewModel.setAppLockEnabled(false)
+                                        onMarkUnlocked()
+                                        lockStatusMessage = "App Lock disabled."
+                                        return@Switch
+                                    }
+                                    controller.requestUnlock(
+                                        title = "Disable App Lock",
+                                        subtitle = "Confirm identity before disabling App Lock",
+                                        onAuthenticated = {
+                                            viewModel.setAppLockEnabled(false)
+                                            onMarkUnlocked()
+                                            lockStatusMessage = "App Lock disabled."
+                                        },
+                                        onError = { err -> lockStatusMessage = err }
+                                    )
+                                }
+                            }
+                        )
+                    }
+                    if (prefs.appLockEnabled) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Lock when moving to background", style = MaterialTheme.typography.bodyMedium)
+                            Switch(
+                                checked = prefs.appLockOnBackground,
+                                onCheckedChange = { viewModel.setAppLockOnBackground(it) }
+                            )
+                        }
+                        if (prefs.appLockOnBackground) {
+                            Text("Relock delay", style = MaterialTheme.typography.labelLarge)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(0 to "Immediate", 30 to "30s", 300 to "5 min").forEach { (sec, label) ->
+                                    FilterChip(
+                                        selected = prefs.appLockTimeoutSeconds == sec,
+                                        onClick = { viewModel.setAppLockTimeoutSeconds(sec) },
+                                        label = { Text(label) }
+                                    )
+                                }
+                            }
+                        }
+                        OutlinedButton(onClick = onLockNow) {
+                            Text("Lock now")
+                        }
+                    }
+                    if (!lockStatusMessage.isNullOrBlank()) {
+                        Text(
+                            lockStatusMessage!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
         }
@@ -1400,21 +1720,25 @@ fun SettingsScreen(viewModel: MyLifeViewModel) {
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Backup & Restore (Local SAF JSON)", style = MaterialTheme.typography.titleMedium)
+                    Text("Backup & Restore (AES-256-GCM Encrypted)", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Archives are validated (app ID, schema v5, size limit, allowlisted groups) and require explicit confirmation before restore. Note: backup files are currently plaintext JSON (not encrypted yet).",
+                        "Exports are encrypted with AES-256-GCM + PBKDF2-HMAC-SHA256 (210,000 iterations, random salt & IV, authenticated header). " +
+                            "Imports validate size, integrity, and schema v5 before asking to restore. Legacy unencrypted backups display a warning.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
-                            onClick = { exportLauncher.launch("mylife-os-backup-${viewModel.todayIso}.json") },
+                            onClick = { showExportPassphraseDialog = true },
                             modifier = Modifier.weight(1f)
-                        ) { Text("Export JSON") }
+                        ) { Text("Export Encrypted") }
                         OutlinedButton(
-                            onClick = { importLauncher.launch(arrayOf("application/json", "text/*")) },
+                            onClick = {
+                                onAllowTransientSystemUi()
+                                importLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/*"))
+                            },
                             modifier = Modifier.weight(1f)
-                        ) { Text("Import JSON") }
+                        ) { Text("Import Backup") }
                     }
                 }
             }

@@ -46,19 +46,31 @@ import java.io.ByteArrayOutputStream
 import java.time.Instant
 
 /**
- * Storage Access Framework (SAF) local JSON backup & restore manager.
+ * Storage Access Framework (SAF) encrypted backup & restore manager.
  *
- * IMPORTANT:
- * - Archives are plaintext JSON (NOT encrypted yet). Users should store exported files
- *   in a trusted private location until encrypted backup envelopes are added.
- * - Never writes outside user-selected SAF document URIs.
- * - Never overwrites Room tables until validation succeeds AND the user confirms restore.
+ * Security guarantees:
+ * - Exports are encrypted via [BackupCrypto] (AES-256-GCM, PBKDF2-HMAC-SHA256 210k iterations,
+ *   random 16-byte salt & 12-byte IV, header AAD binding). Never silently downgrades to plaintext.
+ * - Imports strictly enforce size limits (5 MB), format/version checks, authenticated decryption,
+ *   and schema validation BEFORE presenting restore summary & confirmation.
+ * - Legacy plaintext JSON backups remain importable only with an explicit warning flag.
+ * - Never writes outside user-selected SAF document URIs, and never logs backup contents or passphrases.
+ * - Database restore runs atomically inside Room `withTransaction`; any failure rolls back safely.
  */
+sealed class BackupInspectionResult {
+    data class NeedsPassphrase(val envelopeJson: String, val format: String) : BackupInspectionResult()
+    data class ReadyForRestore(
+        val archive: ValidatedBackupArchive,
+        val isLegacyPlaintext: Boolean
+    ) : BackupInspectionResult()
+    data class Invalid(val reason: String) : BackupInspectionResult()
+}
+
 class BackupManager(
     private val database: MyLifeDatabase,
     private val preferencesRepository: UserPreferencesRepository
 ) {
-    suspend fun exportToJsonString(): String = withContext(Dispatchers.IO) {
+    suspend fun exportToJsonString(markEncryptedPayload: Boolean = true): String = withContext(Dispatchers.IO) {
         val prefs = preferencesRepository.preferences.first()
         val data = JSONObject()
 
@@ -72,10 +84,14 @@ class BackupManager(
                 .put("timeFormat", prefs.timeFormat)
                 .put("aiRequireApproval", prefs.aiRequireApproval)
                 .put("appLockEnabled", prefs.appLockEnabled)
+                .put("appLockOnBackground", prefs.appLockOnBackground)
+                .put("appLockTimeoutSeconds", prefs.appLockTimeoutSeconds)
                 .put("dashboardShowPrayerCard", prefs.dashboardShowPrayerCard)
                 .put("dashboardShowQuickCapture", prefs.dashboardShowQuickCapture)
                 .put("dashboardCompactMode", prefs.dashboardCompactMode)
                 .put("aiBackendBaseUrl", prefs.aiBackendBaseUrl)
+                .put("aiShareContextSummary", prefs.aiShareContextSummary)
+                .put("aiIncludeTaskTitles", prefs.aiIncludeTaskTitles)
         )
 
         data.put("sections", JSONArray().apply {
@@ -490,25 +506,38 @@ class BackupManager(
         JSONObject()
             .put("app", BackupArchiveContract.APP_IDENTIFIER)
             .put("schemaVersion", BackupArchiveContract.SCHEMA_VERSION)
-            .put("encrypted", false)
+            .put("encrypted", markEncryptedPayload)
             .put("exportedAt", Instant.now().toString())
             .put("data", data)
             .toString(2)
     }
 
-    suspend fun writeExportToUri(context: Context, uri: Uri): Result<Int> = withContext(Dispatchers.IO) {
-        runCatching {
-            val json = exportToJsonString()
-            val bytes = json.toByteArray(Charsets.UTF_8)
-            context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                out.write(bytes)
-                out.flush()
-            } ?: error("Unable to open selected backup destination.")
-            bytes.size
+    /**
+     * Encrypts and writes the complete local backup archive to a user-selected SAF destination.
+     * Clears the caller's passphrase buffer in `finally`. Never falls back to plaintext.
+     */
+    suspend fun writeEncryptedExportToUri(
+        context: Context,
+        uri: Uri,
+        passphrase: CharArray
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        try {
+            runCatching {
+                val payloadJson = exportToJsonString(markEncryptedPayload = true)
+                val envelopeJson = BackupCrypto.encryptJson(payloadJson, passphrase)
+                val bytes = envelopeJson.toByteArray(Charsets.UTF_8)
+                context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                    out.write(bytes)
+                    out.flush()
+                } ?: error("Unable to open selected backup destination.")
+                bytes.size
+            }
+        } finally {
+            passphrase.fill('\u0000')
         }
     }
 
-    suspend fun inspectImportUri(context: Context, uri: Uri): BackupValidationResult =
+    suspend fun inspectImportUri(context: Context, uri: Uri): BackupInspectionResult =
         withContext(Dispatchers.IO) {
             val raw = try {
                 context.contentResolver.openInputStream(uri)?.use { input ->
@@ -520,22 +549,71 @@ class BackupManager(
                         if (read == -1) break
                         total += read
                         if (total > BackupArchiveContract.MAX_BACKUP_BYTES) {
-                            return@withContext BackupValidationResult.Invalid(
+                            return@withContext BackupInspectionResult.Invalid(
                                 "Backup file exceeds maximum supported size (${BackupArchiveContract.MAX_BACKUP_BYTES} bytes)."
                             )
                         }
                         buffer.write(chunk, 0, read)
                     }
                     buffer.toString(Charsets.UTF_8.name())
-                } ?: return@withContext BackupValidationResult.Invalid("Unable to open selected file.")
+                } ?: return@withContext BackupInspectionResult.Invalid("Unable to open selected file.")
             } catch (e: Exception) {
-                return@withContext BackupValidationResult.Invalid(
+                return@withContext BackupInspectionResult.Invalid(
                     "Could not read selected file: ${e.message ?: "I/O error"}"
                 )
             }
 
-            BackupValidator.validateJson(raw)
+            if (raw.isBlank()) {
+                return@withContext BackupInspectionResult.Invalid("Backup file is empty.")
+            }
+
+            val encryptedFormat = BackupCrypto.detectEnvelopeFormat(raw)
+            if (encryptedFormat != null) {
+                return@withContext BackupInspectionResult.NeedsPassphrase(
+                    envelopeJson = raw,
+                    format = encryptedFormat
+                )
+            }
+
+            when (val result = BackupValidator.validateJson(raw, isEncryptedSource = false)) {
+                is BackupValidationResult.Valid -> BackupInspectionResult.ReadyForRestore(
+                    archive = result.archive,
+                    isLegacyPlaintext = true
+                )
+                is BackupValidationResult.Invalid -> BackupInspectionResult.Invalid(result.reason)
+            }
         }
+
+    suspend fun decryptAndValidateEnvelope(
+        envelopeJson: String,
+        passphrase: CharArray
+    ): BackupInspectionResult = withContext(Dispatchers.IO) {
+        try {
+            val format = BackupCrypto.detectEnvelopeFormat(envelopeJson)
+                ?: return@withContext BackupInspectionResult.Invalid("Unsupported encrypted backup format.")
+
+            val decrypted = BackupCrypto.decryptEnvelope(envelopeJson, passphrase)
+            val plaintext = decrypted.getOrElse { err ->
+                return@withContext BackupInspectionResult.Invalid(
+                    err.message ?: "Wrong passphrase or tampered encrypted backup file."
+                )
+            }
+
+            when (val validation = BackupValidator.validateJson(
+                rawJson = plaintext,
+                isEncryptedSource = true,
+                encryptionFormat = format
+            )) {
+                is BackupValidationResult.Valid -> BackupInspectionResult.ReadyForRestore(
+                    archive = validation.archive,
+                    isLegacyPlaintext = false
+                )
+                is BackupValidationResult.Invalid -> BackupInspectionResult.Invalid(validation.reason)
+            }
+        } finally {
+            passphrase.fill('\u0000')
+        }
+    }
 
     /**
      * Atomically replaces local Room tables with records from a validated archive.
@@ -1008,6 +1086,14 @@ class BackupManager(
                     if (p.has("aiRequireApproval")) {
                         preferencesRepository.setAiRequireApproval(p.optBoolean("aiRequireApproval", true))
                     }
+                    // Intentionally do NOT overwrite appLockEnabled during restore so devices
+                    // without screen-lock security configured are never locked out.
+                    if (p.has("appLockOnBackground")) {
+                        preferencesRepository.setAppLockOnBackground(p.optBoolean("appLockOnBackground", true))
+                    }
+                    if (p.has("appLockTimeoutSeconds")) {
+                        preferencesRepository.setAppLockTimeoutSeconds(p.optInt("appLockTimeoutSeconds", 0))
+                    }
                     if (p.has("dashboardShowPrayerCard")) {
                         preferencesRepository.setDashboardShowPrayerCard(p.optBoolean("dashboardShowPrayerCard", true))
                     }
@@ -1019,6 +1105,12 @@ class BackupManager(
                     }
                     p.optStringOrNull("aiBackendBaseUrl")?.let { url ->
                         preferencesRepository.setAiBackendBaseUrl(url)
+                    }
+                    if (p.has("aiShareContextSummary")) {
+                        preferencesRepository.setAiShareContextSummary(p.optBoolean("aiShareContextSummary", true))
+                    }
+                    if (p.has("aiIncludeTaskTitles")) {
+                        preferencesRepository.setAiIncludeTaskTitles(p.optBoolean("aiIncludeTaskTitles", false))
                     }
                 }
 

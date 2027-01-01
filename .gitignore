@@ -43,5 +43,7 @@ keystore.properties
 *.sqlite
 *.sqlite3
 *backup*.json
+*.enc.json
+*.mylife*
 mylife-os-analytics-*.json
 mylife-os-backup-*.json

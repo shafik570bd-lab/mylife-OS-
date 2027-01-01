@@ -22,6 +22,12 @@ class PreferencesTest {
         assertTrue(prefs.dashboardShowPrayerCard)
         assertTrue(prefs.dashboardShowQuickCapture)
         assertEquals("", prefs.aiBackendBaseUrl)
+        assertEquals(false, prefs.appLockEnabled)
+        assertTrue(prefs.appLockOnBackground)
+        assertEquals(0, prefs.appLockTimeoutSeconds)
+        assertTrue(0 in PreferencesValidation.ALLOWED_LOCK_TIMEOUTS_SECONDS)
+        assertTrue(30 in PreferencesValidation.ALLOWED_LOCK_TIMEOUTS_SECONDS)
+        assertTrue(300 in PreferencesValidation.ALLOWED_LOCK_TIMEOUTS_SECONDS)
     }
 
     @Test
