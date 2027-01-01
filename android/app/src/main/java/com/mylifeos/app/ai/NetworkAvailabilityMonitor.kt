@@ -44,7 +44,7 @@ class NetworkAvailabilityMonitor(context: Context) {
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .build()
         runCatching {
-            connectivityManager.registerNetworkCallback(request, callback)
+            connectivityManager?.registerNetworkCallback(request, callback)
             registered = true
         }
         _isConnected.value = checkCurrentlyConnected()

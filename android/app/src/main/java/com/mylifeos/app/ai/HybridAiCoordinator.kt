@@ -218,9 +218,9 @@ class HybridAiCoordinator(
             typedDeleteConfirmation = typedDeleteConfirmation
         )
         onAuditLog(
-            prompt = proposal.proposedAction,
-            actionSummary = result.message,
-            status = if (result.success) "executed_confirmed" else "failed_or_blocked"
+            proposal.proposedAction,
+            result.message,
+            if (result.success) "executed_confirmed" else "failed_or_blocked"
         )
         _messages.value = _messages.value.map {
             if (it.id == messageId) {
@@ -236,9 +236,9 @@ class HybridAiCoordinator(
     suspend fun cancelProposal(messageId: String) {
         val msg = _messages.value.firstOrNull { it.id == messageId } ?: return
         onAuditLog(
-            prompt = msg.proposal?.proposedAction ?: "proposal",
-            actionSummary = "Cancelled by user.",
-            status = "cancelled"
+            msg.proposal?.proposedAction ?: "proposal",
+            "Cancelled by user.",
+            "cancelled"
         )
         _messages.value = _messages.value.map {
             if (it.id == messageId) {
